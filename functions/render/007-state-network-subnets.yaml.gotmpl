@@ -228,6 +228,38 @@
     #
     # Layout: |--public /24s (0-15)--|--private /20s (16+)--|
 
+    # IPv6 /64 per subnet index: the VPC /56 with the low byte of its fourth
+    # group replaced by the index. Spelled the way EC2 reports it (RFC 5952:
+    # lower case, no leading zeros, the zero run compressed), because the
+    # provider compares ipv6CidrBlock as a plain string. In a /64 the longest
+    # zero run always ends the network part, so dropping trailing zero groups
+    # before "::" is the whole of the compression rule.
+    {{- $ipv6Subnets := list }}
+    {{- if and (eq $subnetIpv6IpamPoolId "") (ne $vpcIpv6Cidr "") }}
+      {{- $ipv6Groups := splitList ":" (trimSuffix "::" (index (splitList "/" $vpcIpv6Cidr) 0 | lower)) }}
+      {{- $ipv6Prefix := list }}
+      {{- range $i := until 4 }}
+        {{- $group := "" }}
+        {{- if lt $i (len $ipv6Groups) }}
+          {{- $group = regexReplaceAll "^0+" (index $ipv6Groups $i) "" }}
+        {{- end }}
+        {{- $ipv6Prefix = append $ipv6Prefix ($group | default "0") }}
+      {{- end }}
+      {{- $g4 := index $ipv6Prefix 3 }}
+      {{- $g4High := "" }}
+      {{- if gt (len $g4) 2 }}
+        {{- $g4High = substr 0 (sub (len $g4) 2 | int) $g4 }}
+      {{- end }}
+      {{- range $i := until (mul $numAzs 2 | int) }}
+        {{- $g4Subnet := printf "%x" $i }}
+        {{- if ne $g4High "" }}
+          {{- $g4Subnet = printf "%s%02x" $g4High $i }}
+        {{- end }}
+        {{- $network := printf "%s:%s:%s:%s" (index $ipv6Prefix 0) (index $ipv6Prefix 1) (index $ipv6Prefix 2) $g4Subnet }}
+        {{- $ipv6Subnets = append $ipv6Subnets (printf "%s::/64" (regexReplaceAll "^0(:0)*$|(:0)+$" $network "")) }}
+      {{- end }}
+    {{- end }}
+
     {{- $azIndex := 0 }}
     {{- range $az := $availabilityZones }}
       {{- $fullAz := printf "%s%s" $state.network.region $az }}
@@ -240,28 +272,8 @@
 
         # Calculate IPv6 subnet for public - only Amazon-provided (not ULA)
         {{- $ipv6AmazonCidr := "" }}
-        {{- if and (eq $subnetIpv6IpamPoolId "") (or $state.network.ipv6.amazon.enabled $state.network.ipv6.gua.enabled) (ne $vpcIpv6Cidr "") }}
-          {{- $ipv6Parts := splitList "/" $vpcIpv6Cidr }}
-          {{- $ipv6Base := index $ipv6Parts 0 }}
-          {{- $ipv6Groups := splitList ":" (trimSuffix "::" $ipv6Base) }}
-          {{- $numGroups := len $ipv6Groups }}
-          {{- $g1 := index $ipv6Groups 0 }}
-          {{- $g2 := "" }}{{- if ge $numGroups 2 }}{{- $g2 = index $ipv6Groups 1 }}{{- end }}
-          {{- $g3 := "" }}{{- if ge $numGroups 3 }}{{- $g3 = index $ipv6Groups 2 }}{{- end }}
-          {{- $g4 := "" }}{{- if ge $numGroups 4 }}{{- $g4 = index $ipv6Groups 3 }}{{- end }}
-          {{- $g4Len := len $g4 }}
-          {{- $g4Base := "" }}
-          {{- if gt $g4Len 2 }}
-            {{- $g4Base = substr 0 (sub $g4Len 2 | int) $g4 }}
-          {{- end }}
-          {{- $subnetHex := "" }}
-          {{- if ne $g4Base "" }}
-            {{- $subnetHex = printf "%02x" $azIndex }}
-          {{- else }}
-            {{- $subnetHex = printf "%x" $azIndex }}
-          {{- end }}
-          {{- $newG4 := printf "%s%s" $g4Base $subnetHex }}
-          {{- $ipv6AmazonCidr = printf "%s:%s:%s:%s::/64" $g1 $g2 $g3 $newG4 }}
+        {{- if and (gt (len $ipv6Subnets) 0) (or $state.network.ipv6.amazon.enabled $state.network.ipv6.gua.enabled) }}
+          {{- $ipv6AmazonCidr = index $ipv6Subnets $azIndex }}
         {{- end }}
 
         {{- $subnetTags := merge (dict) $state.network.tags (dict
@@ -309,42 +321,14 @@
         # Calculate IPv6 subnets for private - supports both ULA and Amazon-provided
         {{- $ipv6UlaCidr := "" }}
         {{- $ipv6AmazonCidr := "" }}
-        {{- if and (eq $subnetIpv6IpamPoolId "") (ne $vpcIpv6Cidr "") }}
-          {{- $ipv6Parts := splitList "/" $vpcIpv6Cidr }}
-          {{- $ipv6Base := index $ipv6Parts 0 }}
-          {{- $ipv6Groups := splitList ":" (trimSuffix "::" $ipv6Base) }}
-          {{- $numGroups := len $ipv6Groups }}
-          {{- $g1 := index $ipv6Groups 0 }}
-          {{- $g2 := "" }}{{- if ge $numGroups 2 }}{{- $g2 = index $ipv6Groups 1 }}{{- end }}
-          {{- $g3 := "" }}{{- if ge $numGroups 3 }}{{- $g3 = index $ipv6Groups 2 }}{{- end }}
-          {{- $g4 := "" }}{{- if ge $numGroups 4 }}{{- $g4 = index $ipv6Groups 3 }}{{- end }}
-          {{- $g4Len := len $g4 }}
-          {{- $g4Base := "" }}
-          {{- if gt $g4Len 2 }}
-            {{- $g4Base = substr 0 (sub $g4Len 2 | int) $g4 }}
-          {{- end }}
+        {{- if gt (len $ipv6Subnets) 0 }}
           # ULA IPv6 for private subnets (sequential from 0)
           {{- if $state.network.ipv6.ula.enabled }}
-            {{- $subnetHex := "" }}
-            {{- if ne $g4Base "" }}
-              {{- $subnetHex = printf "%02x" $azIndex }}
-            {{- else }}
-              {{- $subnetHex = printf "%x" $azIndex }}
-            {{- end }}
-            {{- $newG4 := printf "%s%s" $g4Base $subnetHex }}
-            {{- $ipv6UlaCidr = printf "%s:%s:%s:%s::/64" $g1 $g2 $g3 $newG4 }}
+            {{- $ipv6UlaCidr = index $ipv6Subnets $azIndex }}
           {{- end }}
           # Amazon-provided IPv6 for private subnets (offset after public subnets)
           {{- if or $state.network.ipv6.amazon.enabled $state.network.ipv6.gua.enabled }}
-            {{- $ipv6PrivateIndex := add $azIndex $numAzs }}
-            {{- $subnetHex := "" }}
-            {{- if ne $g4Base "" }}
-              {{- $subnetHex = printf "%02x" $ipv6PrivateIndex }}
-            {{- else }}
-              {{- $subnetHex = printf "%x" $ipv6PrivateIndex }}
-            {{- end }}
-            {{- $newG4 := printf "%s%s" $g4Base $subnetHex }}
-            {{- $ipv6AmazonCidr = printf "%s:%s:%s:%s::/64" $g1 $g2 $g3 $newG4 }}
+            {{- $ipv6AmazonCidr = index $ipv6Subnets (add $azIndex $numAzs) }}
           {{- end }}
         {{- end }}
 
