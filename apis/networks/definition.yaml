@@ -385,7 +385,11 @@ spec:
                       default: false
                     ipv6:
                       type: object
-                      description: Optional IPv6 configuration for this subnet.
+                      description: |
+                        Optional IPv6 configuration for this subnet. A subnet
+                        has one IPv6 /64: ulaCidr when set, else amazonProvidedCidr.
+                        It is rendered as written, so spell it the way EC2
+                        reports it (e.g. "2600:1f18:abc::/64", not "...:abc:0::/64").
                       properties:
                         ulaCidr:
                           type: string
@@ -397,6 +401,12 @@ spec:
                           description: |
                             Amazon-provided IPv6 CIDR block for this subnet (/64).
                             Set after VPC gets Amazon-provided IPv6.
+                        assignAddressOnCreation:
+                          type: boolean
+                          description: |
+                            Whether network interfaces created in this subnet
+                            get an IPv6 address. Only used when a CIDR above is
+                            set; omitted means true.
 
               # Internet Gateway
               internetGateway:

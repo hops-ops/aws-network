@@ -364,7 +364,7 @@ spec:
       availabilityZone: a
       public: true
       ipv6:
-        ulaCidr: "fd00:dead:beef:0::/64"
+        ulaCidr: "fd00:dead:beef::/64"
     - name: ds-public-b
       cidr: "10.3.1.0/24"
       availabilityZone: b
@@ -515,8 +515,9 @@ spec:
 | `cidr` | string | No* | IPv4 CIDR block |
 | `availabilityZone` | string | Yes | AZ suffix (a, b, c) |
 | `public` | boolean | No | Public subnet (default: false) |
-| `ipv6.ulaCidr` | string | No | ULA IPv6 CIDR for subnet |
-| `ipv6.amazonProvidedCidr` | string | No | Amazon IPv6 CIDR for subnet |
+| `ipv6.ulaCidr` | string | No | ULA IPv6 /64 for subnet (used first when both are set) |
+| `ipv6.amazonProvidedCidr` | string | No | Amazon IPv6 /64 for subnet |
+| `ipv6.assignAddressOnCreation` | boolean | No | Assign IPv6 addresses to new interfaces; only used with a /64 (default: true) |
 
 *Required unless using `ipam.ipv4`
 
@@ -618,7 +619,7 @@ status:
           id: subnet-pub-a
           availabilityZone: us-east-1a
           ipv4CidrBlock: "10.100.0.0/24"
-          ipv6CidrBlock: "fd00:dead:beef:0::/64"
+          ipv6CidrBlock: "fd00:dead:beef::/64"
       private:
         - name: my-network-private-a
           id: subnet-priv-a

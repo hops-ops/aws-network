@@ -60,6 +60,37 @@ _subnet = lambda name: str, forProvider: any -> any {
 }
 
 # -----------------------------------------------------------------------------
+# Listed subnets and IPv6
+# -----------------------------------------------------------------------------
+_listed = lambda name: str, subnets: [any] -> any {
+    _network(name, {region = "us-east-1", vpc.cidr = "10.0.0.0/16", subnets = subnets})
+}
+
+_listedIpv6 = [
+    # No IPv6 stated: no IPv6 field is rendered (as before).
+    _test("listed-subnet-without-ipv6", _listed("plain", [
+        {name = "plain-public-a", availabilityZone = "a", cidr = "10.0.0.0/24", public = True}
+        {name = "plain-private-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+    ]), [], [
+        _subnet("plain-public-a", {cidrBlock = "10.0.0.0/24", "(contains(keys(@), 'ipv6CidrBlock'))" = False, "(contains(keys(@), 'assignIpv6AddressOnCreation'))" = False})
+        _subnet("plain-private-a", {cidrBlock = "10.0.16.0/20", "(contains(keys(@), 'ipv6CidrBlock'))" = False, "(contains(keys(@), 'assignIpv6AddressOnCreation'))" = False})
+    ])
+    # A /64 without the switch renders what layout mode renders: assignment on.
+    # ULA wins when both are written. The switch alone renders nothing.
+    _test("listed-subnet-ipv6-defaults", _listed("v6", [
+        {name = "v6-ula", availabilityZone = "a", cidr = "10.0.16.0/20", ipv6.ulaCidr = "fd00:1234:5678:10::/64"}
+        {name = "v6-amazon", availabilityZone = "b", cidr = "10.0.32.0/20", ipv6.amazonProvidedCidr = "2600:1f16:abc:1::/64"}
+        {name = "v6-both", availabilityZone = "c", cidr = "10.0.48.0/20", ipv6 = {ulaCidr = "fd00:1234:5678:30::/64", amazonProvidedCidr = "2600:1f16:abc:3::/64"}}
+        {name = "v6-switch-only", availabilityZone = "a", cidr = "10.0.64.0/20", ipv6.assignAddressOnCreation = True}
+    ]), [], [
+        _subnet("v6-ula", {ipv6CidrBlock = "fd00:1234:5678:10::/64", assignIpv6AddressOnCreation = True})
+        _subnet("v6-amazon", {ipv6CidrBlock = "2600:1f16:abc:1::/64", assignIpv6AddressOnCreation = True})
+        _subnet("v6-both", {ipv6CidrBlock = "fd00:1234:5678:30::/64", assignIpv6AddressOnCreation = True})
+        _subnet("v6-switch-only", {"(contains(keys(@), 'ipv6CidrBlock'))" = False, "(contains(keys(@), 'assignIpv6AddressOnCreation'))" = False})
+    ])
+]
+
+# -----------------------------------------------------------------------------
 # Layout mode: every computed /64 is spelled as EC2 reports it.
 # -----------------------------------------------------------------------------
 _layoutIpv6 = lambda name: str, vpcIpv6: any, observedCidr: str, expected: {str:str} -> any {
@@ -95,4 +126,4 @@ _canonical = [
         "public-a" = "2600:1f16:abc::/64", "private-b" = "2600:1f16:abc:3::/64"
     })
 ]
-items = _canonical
+items = _listedIpv6 + _canonical

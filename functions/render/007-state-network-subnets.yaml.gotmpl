@@ -27,9 +27,15 @@
     {{- $subnetCidr := $subnet.cidr | default "" }}
     {{- $subnetAz := $subnet.availabilityZone | default "" }}
     {{- $isPublic := $subnet.public | default false }}
+    # One IPv6 /64 per subnet, ULA preferred, exactly as layout mode does.
+    # Address assignment defaults to on when a /64 is given; hasKey so an
+    # explicit false is honoured (EC2's own default for a subnet is false).
     {{- $subnetIpv6 := $subnet.ipv6 | default dict }}
-    {{- $subnetUlaCidr := $subnetIpv6.ulaCidr | default "" }}
-    {{- $subnetAmazonCidr := $subnetIpv6.amazonProvidedCidr | default "" }}
+    {{- $subnetIpv6Cidr := $subnetIpv6.ulaCidr | default $subnetIpv6.amazonProvidedCidr | default "" }}
+    {{- $assignIpv6 := ne $subnetIpv6Cidr "" }}
+    {{- if and $assignIpv6 (hasKey $subnetIpv6 "assignAddressOnCreation") }}
+      {{- $assignIpv6 = $subnetIpv6.assignAddressOnCreation }}
+    {{- end }}
 
     # Normalize AZ to suffix only
     {{- $azSuffix := $subnetAz }}
@@ -73,8 +79,8 @@
       "mapPublicIpOnLaunch" $mapPublicIp
       "tags" $subnetTags
       "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" $tier "hops.ops.com.ai/az" $azSuffix))
-      "ipv6UlaCidr" $subnetUlaCidr
-      "ipv6AmazonCidr" $subnetAmazonCidr
+      "ipv6CidrBlock" $subnetIpv6Cidr
+      "assignIpv6AddressOnCreation" $assignIpv6
     }}
 
     {{- if $isPublic }}
