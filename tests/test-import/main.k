@@ -246,4 +246,52 @@ _explicitFalse = [
         vpc = {cidr = "10.0.0.0/16", forProvider.enableDnsHostnames = False}
     }), [], [{apiVersion = _ec2, kind = "VPC", metadata.name = "dns-mixed", spec.forProvider = {enableDnsHostnames = False, enableDnsSupport = True}}])
 ]
-items = [_liveShape] + _listedIpv6 + _canonical + [_associations] + _explicitFalse
+
+# -----------------------------------------------------------------------------
+# Strings render intact: a value with ": ", and names that read as a number or
+# a boolean when left unquoted (all legal Kubernetes names).
+# -----------------------------------------------------------------------------
+_tags = {Description = "prod: main vpc", CostCenter = "0042", Enabled = "true"}
+
+_strings = [
+    _test("strings-tag-values-intact", _network("tagged", {
+        region = "us-east-1"
+        vpc.cidr = "10.0.0.0/16"
+        tags = _tags
+        nat.enabled = True
+        subnets = [
+            {name = "tagged-public-a", availabilityZone = "a", cidr = "10.0.0.0/24", public = True}
+            {name = "tagged-private-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+        ]
+    }), [], [
+        {apiVersion = _ec2, kind = k, metadata.name = n, spec.forProvider.tags = _tags} for k, n in {
+            VPC = "tagged", Subnet = "tagged-private-a", InternetGateway = "tagged"
+            RouteTable = "tagged-private-rt-a", EIP = "tagged-nat-eip-a", NATGateway = "tagged-nat-a"
+        }
+    ])
+    _test("strings-numeric-and-boolean-names", _network("1234", {
+        region = "us-east-1"
+        providerConfigRef.name = "123456789012"
+        vpc.cidr = "10.0.0.0/16"
+        nat.enabled = True
+        subnets = [
+            {name = "on", availabilityZone = "a", cidr = "10.0.0.0/24", public = True}
+            {name = "5678", availabilityZone = "a", cidr = "10.0.16.0/20"}
+        ]
+    }), [], [
+        {apiVersion = _ec2, kind = "VPC", metadata.name = "1234", spec = {providerConfigRef.name = "123456789012", forProvider.tags.Name = "1234"}}
+        {apiVersion = _ec2, kind = "InternetGateway", metadata.name = "1234", spec.forProvider.vpcIdRef.name = "1234"}
+        {apiVersion = _ec2, kind = "Subnet", metadata.name = "on", spec = {providerConfigRef.name = "123456789012", forProvider.vpcIdRef.name = "1234"}}
+        {apiVersion = _ec2, kind = "Subnet", metadata.name = "5678", spec.forProvider.tags.Name = "5678"}
+        {apiVersion = _ec2, kind = "NATGateway", metadata.name = "1234-nat-a", spec.forProvider.subnetIdRef.name = "on"}
+        {apiVersion = _ec2, kind = "RouteTableAssociation", metadata.name = "5678-rta", spec.forProvider.subnetIdRef.name = "5678"}
+        {
+            apiVersion = "aws.hops.ops.com.ai/v1alpha1"
+            kind = "Network"
+            metadata.name = "1234"
+            status.network = {name = "1234", subnets = {public = [{name = "on"}], private = [{name = "5678"}]}}
+        }
+    ])
+]
+
+items = [_liveShape] + _listedIpv6 + _canonical + [_associations] + _explicitFalse + _strings

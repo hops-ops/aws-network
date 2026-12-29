@@ -39,7 +39,7 @@ status:
     {{- end }}
   {{- end }}
   network:
-    name: {{ $net.name }}
+    name: {{ $net.name | quote }}
     region: {{ $net.region }}
     vpcId: {{ $net.vpcId }}
     cidr:
@@ -64,7 +64,7 @@ status:
       {{- if $net.subnets.public }}
       public:
       {{- range $subnet := $net.subnets.public }}
-        - name: {{ $subnet.name }}
+        - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
@@ -76,7 +76,7 @@ status:
       {{- if $net.subnets.private }}
       private:
       {{- range $subnet := $net.subnets.private }}
-        - name: {{ $subnet.name }}
+        - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
@@ -91,14 +91,14 @@ status:
       {{- if $net.routeTables.public }}
       public:
       {{- range $rt := $net.routeTables.public }}
-        - name: {{ $rt.name }}
+        - name: {{ $rt.name | quote }}
           id: {{ $rt.id }}
       {{- end }}
       {{- end }}
       {{- if $net.routeTables.private }}
       private:
       {{- range $rt := $net.routeTables.private }}
-        - name: {{ $rt.name }}
+        - name: {{ $rt.name | quote }}
           id: {{ $rt.id }}
           availabilityZone: {{ $rt.availabilityZone }}
       {{- end }}
@@ -107,7 +107,7 @@ status:
     {{- if $net.natGateways }}
     natGateways:
     {{- range $natConfig := $net.natGateways }}
-      - name: {{ $natConfig.name }}
+      - name: {{ $natConfig.name | quote }}
         id: {{ $natConfig.id }}
         availabilityZone: {{ $natConfig.availabilityZone }}
     {{- end }}

@@ -13,7 +13,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: EIP
 metadata:
-  name: {{ $natConfig.eipName }}
+  name: {{ $natConfig.eipName | quote }}
   annotations:
     {{ setResourceNameAnnotation $natConfig.eipResourceName }}
     {{- if $eipExternalName }}
@@ -26,16 +26,16 @@ spec:
     region: {{ $state.network.region }}
     domain: vpc
     tags:
-      Name: {{ $natConfig.eipName }}
+      Name: {{ $natConfig.eipName | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 ---
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: NATGateway
 metadata:
-  name: {{ $natConfig.name }}
+  name: {{ $natConfig.name | quote }}
   annotations:
     {{ setResourceNameAnnotation $natConfig.resourceName }}
     {{- if $natExternalName }}
@@ -48,14 +48,14 @@ spec:
     region: {{ $state.network.region }}
     connectivityType: public
     allocationIdRef:
-      name: {{ $natConfig.eipName }}
+      name: {{ $natConfig.eipName | quote }}
     subnetIdRef:
-      name: {{ $natConfig.publicSubnet }}
+      name: {{ $natConfig.publicSubnet | quote }}
     tags:
-      Name: {{ $natConfig.name }}
+      Name: {{ $natConfig.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usages: Protect NAT Gateway dependencies
@@ -78,12 +78,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $natConfig.publicSubnet }}
+      name: {{ $natConfig.publicSubnet | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: NATGateway
     resourceRef:
-      name: {{ $natConfig.name }}
+      name: {{ $natConfig.name | quote }}
 {{- end }}
 
 # Usage: Delete NAT Gateway before EIP
@@ -101,12 +101,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: EIP
     resourceRef:
-      name: {{ $natConfig.eipName }}
+      name: {{ $natConfig.eipName | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: NATGateway
     resourceRef:
-      name: {{ $natConfig.name }}
+      name: {{ $natConfig.name | quote }}
 {{- end }}
 {{- end }}
 
@@ -147,18 +147,18 @@ spec:
     routeTableId: {{ $routeTableObs.id }}
     {{- end }}
     routeTableIdRef:
-      name: {{ $rt.name }}
+      name: {{ $rt.name | quote }}
     destinationCidrBlock: 0.0.0.0/0
     {{- if $selectedNatObs.id }}
     natGatewayId: {{ $selectedNatObs.id }}
     {{- end }}
     natGatewayIdRef:
-      name: {{ $natConfig.name }}
+      name: {{ $natConfig.name | quote }}
       # Existing Routes cache natGatewayId; re-resolve after a target ref changes.
       policy:
         resolve: Always
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
 {{- end }}

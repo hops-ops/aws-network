@@ -16,7 +16,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: RouteTable
 metadata:
-  name: {{ $state.network.routeTables.publicRouteTableName }}
+  name: {{ $state.network.routeTables.publicRouteTableName | quote }}
   annotations:
     {{ setResourceNameAnnotation "rt-public" }}
     {{- if $publicRtExternalName }}
@@ -28,12 +28,12 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     tags:
-      Name: {{ $state.network.routeTables.publicRouteTableName }}
+      Name: {{ $state.network.routeTables.publicRouteTableName | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete public route table before VPC
@@ -51,12 +51,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: RouteTable
     resourceRef:
-      name: {{ $state.network.routeTables.publicRouteTableName }}
+      name: {{ $state.network.routeTables.publicRouteTableName | quote }}
 {{- end }}
 
 # Public subnet associations
@@ -80,11 +80,11 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     routeTableIdRef:
-      name: {{ $state.network.routeTables.publicRouteTableName }}
+      name: {{ $state.network.routeTables.publicRouteTableName | quote }}
     subnetIdRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
 {{- end }}
@@ -100,7 +100,7 @@ spec:
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: RouteTable
 metadata:
-  name: {{ $rt.name }}
+  name: {{ $rt.name | quote }}
   annotations:
     {{ setResourceNameAnnotation $rt.resourceName }}
     {{- if $privateRtExternalName }}
@@ -112,12 +112,12 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     tags:
-      Name: {{ $rt.name }}
+      Name: {{ $rt.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete private route table before VPC
@@ -135,12 +135,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: RouteTable
     resourceRef:
-      name: {{ $rt.name }}
+      name: {{ $rt.name | quote }}
 {{- end }}
 {{- end }}
 
@@ -167,11 +167,11 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     routeTableIdRef:
-      name: {{ $rt.name }}
+      name: {{ $rt.name | quote }}
     subnetIdRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
 {{- end }}

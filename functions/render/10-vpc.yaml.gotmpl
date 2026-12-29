@@ -10,7 +10,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: VPC
 metadata:
-  name: {{ $state.network.name }}
+  name: {{ $state.network.name | quote }}
   annotations:
     {{ setResourceNameAnnotation "vpc" }}
     {{- if $state.network.vpc.externalName }}
@@ -49,9 +49,9 @@ spec:
     assignGeneratedIpv6CidrBlock: true
     {{- end }}
     tags:
-      Name: {{ $state.network.name }}
+      Name: {{ $state.network.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}

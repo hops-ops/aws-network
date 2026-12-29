@@ -19,7 +19,7 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     trafficType: {{ $state.network.flowLogs.trafficType }}
     {{- if eq $state.network.flowLogs.destination "cloudwatch" }}
     logDestinationType: cloud-watch-logs
@@ -34,7 +34,7 @@ spec:
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
 

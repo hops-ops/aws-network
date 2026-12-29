@@ -20,15 +20,15 @@ spec:
     region: {{ $state.network.region }}
     transitGatewayId: {{ $state.network.tgw.id }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     subnetIdRefs:
     {{- range $subnet := $state.network.subnets.private }}
-      - name: {{ $subnet.name }}
+      - name: {{ $subnet.name | quote }}
     {{- end }}
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete Transit Gateway attachment before VPC
@@ -46,7 +46,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: TransitGatewayVPCAttachment

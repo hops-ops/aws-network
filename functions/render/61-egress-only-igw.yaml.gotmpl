@@ -10,7 +10,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: EgressOnlyInternetGateway
 metadata:
-  name: {{ $state.network.name }}
+  name: {{ $state.network.name | quote }}
   annotations:
     {{ setResourceNameAnnotation "egress-only-igw" }}
     {{- if $state.network.eigw.externalName }}
@@ -22,12 +22,12 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     tags:
-      Name: {{ $state.network.name }}
+      Name: {{ $state.network.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete Egress-Only IGW before VPC
@@ -45,12 +45,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: EgressOnlyInternetGateway
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
 {{- end }}
 
 # Private IPv6 routes to Egress-Only IGW (one per private route table)
@@ -68,12 +68,12 @@ spec:
   forProvider:
     region: {{ $state.network.region }}
     routeTableIdRef:
-      name: {{ $rt.name }}
+      name: {{ $rt.name | quote }}
     destinationIpv6CidrBlock: "::/0"
     egressOnlyGatewayIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
 {{- end }}

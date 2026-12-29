@@ -18,7 +18,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: Subnet
 metadata:
-  name: {{ $subnet.name }}
+  name: {{ $subnet.name | quote }}
   annotations:
     {{ setResourceNameAnnotation $subnet.resourceName }}
     {{- if $subnetExternalName }}
@@ -32,7 +32,7 @@ spec:
     region: {{ $state.network.region }}
     availabilityZone: {{ $subnet.az }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     mapPublicIpOnLaunch: {{ $subnet.mapPublicIpOnLaunch }}
     {{- if ne ($subnet.ipv4IpamPoolId | default "") "" }}
     ipv4IpamPoolId: {{ $subnet.ipv4IpamPoolId }}
@@ -51,7 +51,7 @@ spec:
     tags:
       {{ $subnet.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete public subnet before VPC
@@ -70,12 +70,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 
 # Usages: Delete public subnet before automatic IPAM planning pools
@@ -98,7 +98,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 {{- if and $state.network.ipam.resourcePlanning.ipv6.enabled $state.observed.ipamPlanning.ipv6.ready $subnetObs.ready }}
 ---
@@ -119,7 +119,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -135,7 +135,7 @@ spec:
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: Subnet
 metadata:
-  name: {{ $subnet.name }}
+  name: {{ $subnet.name | quote }}
   annotations:
     {{ setResourceNameAnnotation $subnet.resourceName }}
     {{- if $subnetExternalName }}
@@ -149,7 +149,7 @@ spec:
     region: {{ $state.network.region }}
     availabilityZone: {{ $subnet.az }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
     mapPublicIpOnLaunch: {{ $subnet.mapPublicIpOnLaunch }}
     {{- if ne ($subnet.ipv4IpamPoolId | default "") "" }}
     ipv4IpamPoolId: {{ $subnet.ipv4IpamPoolId }}
@@ -168,7 +168,7 @@ spec:
     tags:
       {{ $subnet.tags | toYaml | nindent 6 }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete private subnet before VPC
@@ -187,12 +187,12 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 
 # Usages: Delete private subnet before automatic IPAM planning pools
@@ -215,7 +215,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 {{- if and $state.network.ipam.resourcePlanning.ipv6.enabled $state.observed.ipamPlanning.ipv6.ready $subnetObs.ready }}
 ---
@@ -236,7 +236,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet
     resourceRef:
-      name: {{ $subnet.name }}
+      name: {{ $subnet.name | quote }}
 {{- end }}
 {{- end }}
 {{- end }}
