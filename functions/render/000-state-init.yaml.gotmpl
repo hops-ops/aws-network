@@ -31,21 +31,19 @@
 {{- $labels := merge (dict) $defaults ($spec.labels | default dict) }}
 {{- $tags := merge (dict) $defaults ($spec.tags | default dict) }}
 
+# forProvider pass-through. Every tagged resource has one: `<resource>.forProvider`
+# where the spec names a single resource, and a map keyed like the neighbouring
+# externalNames map where it names several. Each key is rendered after the
+# template's own fields and replaces that field whole, so forProvider.tags is
+# the complete tag set of that one resource ({} for none): nothing is stamped.
+
 # VPC configuration
-# DNS hostnames and support default to true. hasKey, not `default`/`merge`:
-# both treat an explicit false as empty and turn it back into true.
 {{- $vpcSpec := $spec.vpc | default dict }}
-{{- $vpcForProvider := merge (dict) ($vpcSpec.forProvider | default dict) }}
-{{- range $key := list "enableDnsHostnames" "enableDnsSupport" }}
-  {{- if not (hasKey $vpcForProvider $key) }}
-    {{- $_ := set $vpcForProvider $key true }}
-  {{- end }}
-{{- end }}
 {{- $vpc := dict
   "cidr" ($vpcSpec.cidr | default "")
   "externalName" ($vpcSpec.externalName | default "")
   "managementPolicies" ($vpcSpec.managementPolicies | default $managementPolicies)
-  "forProvider" $vpcForProvider
+  "forProvider" ($vpcSpec.forProvider | default dict)
 }}
 
 # IPv6 configuration
@@ -98,11 +96,15 @@
       "enabled" ($resourcePlanningIpv4Spec.enabled | default false)
       "scopeId" ($resourcePlanningIpv4Spec.scopeId | default "")
       "externalName" ($resourcePlanningIpv4Spec.externalName | default "")
+      "cidrExternalName" ($resourcePlanningIpv4Spec.cidrExternalName | default "")
+      "forProvider" ($resourcePlanningIpv4Spec.forProvider | default dict)
     )
     "ipv6" (dict
       "enabled" ($resourcePlanningIpv6Spec.enabled | default false)
       "scopeId" ($resourcePlanningIpv6Spec.scopeId | default "")
       "externalName" ($resourcePlanningIpv6Spec.externalName | default "")
+      "cidrExternalName" ($resourcePlanningIpv6Spec.cidrExternalName | default "")
+      "forProvider" ($resourcePlanningIpv6Spec.forProvider | default dict)
       "publicIpSource" ($resourcePlanningIpv6Spec.publicIpSource | default "amazon")
     )
   )
@@ -135,6 +137,7 @@
     "netmaskLength" ($layoutPrivateSpec.netmaskLength | default 20)
   )
   "externalNames" ($layoutSpec.externalNames | default dict)
+  "forProvider" ($layoutSpec.forProvider | default dict)
   "managementPolicies" ($layoutSpec.managementPolicies | default $managementPolicies)
 }}
 
@@ -146,6 +149,7 @@
 {{- $internetGateway := dict
   "externalName" ($igwSpec.externalName | default "")
   "managementPolicies" ($igwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($igwSpec.forProvider | default dict)
 }}
 
 # Egress-only internet gateway configuration
@@ -153,6 +157,7 @@
 {{- $egressOnlyInternetGateway := dict
   "externalName" ($eigwSpec.externalName | default "")
   "managementPolicies" ($eigwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($eigwSpec.forProvider | default dict)
 }}
 
 # Route tables configuration
@@ -160,6 +165,7 @@
 {{- $routeTables := dict
   "externalNames" ($rtSpec.externalNames | default dict)
   "associationExternalNames" ($rtSpec.associationExternalNames | default dict)
+  "forProvider" ($rtSpec.forProvider | default dict)
   "managementPolicies" ($rtSpec.managementPolicies | default $managementPolicies)
 }}
 
@@ -172,6 +178,8 @@
   "additionalAzSuffixes" ($natSpec.additionalAzSuffixes | default list)
   "externalNames" ($natSpec.externalNames | default dict)
   "eipExternalNames" ($natSpec.eipExternalNames | default dict)
+  "forProvider" ($natSpec.forProvider | default dict)
+  "eipForProvider" ($natSpec.eipForProvider | default dict)
   "managementPolicies" ($natSpec.managementPolicies | default $managementPolicies)
 }}
 
@@ -180,6 +188,9 @@
 {{- $flowLogsConfigSpec := $flowLogsSpec.config | default dict }}
 {{- $flowLogs := dict
   "enabled" ($flowLogsSpec.enabled | default false)
+  "externalName" ($flowLogsSpec.externalName | default "")
+  "managementPolicies" ($flowLogsSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($flowLogsSpec.forProvider | default dict)
   "config" (dict
     "destination" ($flowLogsConfigSpec.destination | default "cloudwatch")
     "logDestinationArn" ($flowLogsConfigSpec.logDestinationArn | default "")
@@ -193,6 +204,9 @@
 {{- $tgwConfigSpec := $tgwSpec.config | default dict }}
 {{- $transitGateway := dict
   "enabled" ($tgwSpec.enabled | default false)
+  "externalName" ($tgwSpec.externalName | default "")
+  "managementPolicies" ($tgwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($tgwSpec.forProvider | default dict)
   "config" (dict
     "tgwId" ($tgwConfigSpec.tgwId | default "")
     "routeTablePropagation" ($tgwConfigSpec.routeTablePropagation | default true)

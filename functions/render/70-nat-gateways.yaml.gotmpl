@@ -28,6 +28,9 @@ spec:
     tags:
       Name: {{ $natConfig.eipName | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with (get $state.network.nat.eipForProvider $natConfig.azSuffix) }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
@@ -54,6 +57,9 @@ spec:
     tags:
       Name: {{ $natConfig.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with (get $state.network.nat.forProvider $natConfig.azSuffix) }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}

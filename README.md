@@ -494,11 +494,25 @@ spec:
       ipv6:
         amazonProvidedCidr: "2600:1f16:abc::/64"
         assignAddressOnCreation: false
+      forProvider:
+        mapPublicIpOnLaunch: false
+        tags:
+          Name: legacy-public-a
+          crossplane-name: legacy-public-a
   routeTables:
     externalNames:
       public: rtb-0aaaaaaaaaaaaaaa0
     associationExternalNames:
       prod-public-a: rtbassoc-0aaaa11111111111a
+    forProvider:
+      public:
+        tags: {}
+  flowLogs:
+    enabled: true
+    externalName: fl-0123456789abcdef0
+    config:
+      destination: s3
+      logDestinationArn: arn:aws:s3:::prod-vpc-flow-logs
 ```
 
 - Write values as AWS reports them. The provider compares an IPv6 CIDR as a
@@ -508,6 +522,38 @@ spec:
   IPv6 block, it removes the block.
 - `routeTables.associationExternalNames` is keyed by subnet name, falling back
   to `{tier}-{az}`.
+- `forProvider` is a pass-through to the managed resource. Each key is rendered
+  after the Network's own fields and replaces that field whole. Without
+  `forProvider.tags` a resource gets the stamped tags (`Name`,
+  `hops.ops.com.ai/*`, `kubernetes.io/role/*` on subnets, `spec.tags`); with
+  it, `forProvider.tags` is the complete tag set of that one resource (`{}` for
+  none). Live tags differ per resource, so each one has its own:
+
+  | Resource | External name | `forProvider` |
+  |----------|---------------|---------------|
+  | VPC | `vpc.externalName` | `vpc.forProvider` |
+  | Listed subnet | `subnets[].externalName` | `subnets[].forProvider` |
+  | Layout subnet | `subnetLayout.externalNames.{tier}-{az}` | `subnetLayout.forProvider.{tier}-{az}` |
+  | Internet gateway | `internetGateway.externalName` | `internetGateway.forProvider` |
+  | Egress-only gateway | `egressOnlyInternetGateway.externalName` | `egressOnlyInternetGateway.forProvider` |
+  | Route table | `routeTables.externalNames.{public\|private-{az}}` | `routeTables.forProvider.{public\|private-{az}}` |
+  | NAT gateway | `nat.externalNames.{az}` | `nat.forProvider.{az}` |
+  | Elastic IP | `nat.eipExternalNames.{az}` | `nat.eipForProvider.{az}` |
+  | Transit gateway attachment | `transitGateway.externalName` | `transitGateway.forProvider` |
+  | Flow log | `flowLogs.externalName` | `flowLogs.forProvider` |
+  | Planning pool | `ipam.resourcePlanning.{ipv4\|ipv6}.externalName` | `ipam.resourcePlanning.{ipv4\|ipv6}.forProvider` |
+  | Planning pool CIDR | `ipam.resourcePlanning.{ipv4\|ipv6}.cidrExternalName` | none |
+  | Route table association | `routeTables.associationExternalNames.{subnet name}` | none (untagged) |
+
+- `mapPublicIpOnLaunch` follows the tier. A public subnet with it off, or a
+  private one with it on, states it in its `forProvider`.
+- AWS assigns the ids of a transit gateway attachment and a flow log, so an
+  import states `transitGateway.externalName` and `flowLogs.externalName`.
+  The attachment lists every private subnet unless
+  `transitGateway.forProvider.subnetIdRefs` names the ones it is in.
+- Routes take no external name and no `forProvider`: a Network renders the
+  default routes only (public to the internet gateway, private to the NAT and
+  egress-only gateways).
 - Private subnets share one route table per zone (`private-{az}`), so two
   private subnets in one zone with separate route tables cannot be expressed.
 
@@ -543,7 +589,8 @@ spec:
 | `ipv6.ula.cidr` | string | No | ULA IPv6 CIDR (e.g., "fd00::/56") |
 | `ipv6.ula.ipamPoolId` | string | No | IPAM pool ID for ULA IPv6 |
 | `ipv6.amazonProvided.enabled` | boolean | No | Request Amazon-provided /56 IPv6 |
-| `forProvider` | object | No | Pass-through for VPC forProvider fields |
+| `externalName` | string | No | VPC ID to import |
+| `forProvider` | object | No | Pass-through for VPC forProvider fields; each key replaces the rendered one (`tags` is the complete tag set) |
 
 *Required unless using `ipam.ipv4`
 
@@ -558,6 +605,8 @@ spec:
 | `ipv6.ulaCidr` | string | No | ULA IPv6 /64 for subnet (used first when both are set) |
 | `ipv6.amazonProvidedCidr` | string | No | Amazon IPv6 /64 for subnet |
 | `ipv6.assignAddressOnCreation` | boolean | No | Assign IPv6 addresses to new interfaces; only used with a /64 (default: true) |
+| `externalName` | string | No | Subnet ID to import |
+| `forProvider` | object | No | Pass-through for this subnet's forProvider fields, e.g. `mapPublicIpOnLaunch`, `tags` (the complete tag set) |
 
 *Required unless using `ipam.ipv4`
 
@@ -581,6 +630,8 @@ spec:
 | `resourcePlanning.ipv4.scopeId` | string | Private IPAM scope containing the IPv4 regional pool |
 | `resourcePlanning.ipv6.enabled` | boolean | Create an IPv6 planning pool sourced from the VPC |
 | `resourcePlanning.ipv6.externalName` | string | Existing IPv6 planning pool ID to import |
+| `resourcePlanning.{ipv4,ipv6}.cidrExternalName` | string | External name of the VPC CIDR provisioned to that pool (`<cidr>_<pool id>`) |
+| `resourcePlanning.{ipv4,ipv6}.forProvider` | object | Pass-through for that planning pool (`tags` is the complete tag set) |
 | `resourcePlanning.ipv6.publicIpSource` | string | IPv6 public address source (`amazon` or `byoip`) |
 | `resourcePlanning.ipv6.scopeId` | string | IPAM scope containing the IPv6 regional pool |
 
@@ -596,6 +647,8 @@ spec:
 | `public.netmaskLength` | int | Public subnet netmask (default: 24) |
 | `private.enabled` | boolean | Create private subnets (default: true) |
 | `private.netmaskLength` | int | Private subnet netmask (default: 20) |
+| `externalNames` | object | Subnet IDs to import, keyed `{tier}-{az}` |
+| `forProvider` | object | Pass-through per subnet, keyed `{tier}-{az}`, e.g. `mapPublicIpOnLaunch`, `tags` (the complete tag set) |
 
 ### spec.nat
 
@@ -605,6 +658,8 @@ spec:
 | `strategy` | string | SingleAz | `SingleAz`, `HighlyAvailable`, `None` |
 | `singleAzSuffix` | string | First sorted AZ | Active public AZ suffix for SingleAz private IPv4 routes |
 | `additionalAzSuffixes` | string[] | [] | Extra SingleAz gateways to create/retain without retargeting routes |
+| `externalNames` / `eipExternalNames` | object | {} | NAT gateway / allocation IDs to import, keyed by AZ suffix |
+| `forProvider` / `eipForProvider` | object | {} | Pass-through per NAT gateway / elastic IP, keyed by AZ suffix (`tags` is the complete tag set) |
 
 ### spec.transitGateway
 
@@ -613,6 +668,9 @@ spec:
 | `enabled` | boolean | false | Enable TGW attachment |
 | `config.tgwId` | string | - | Transit Gateway ID |
 | `config.routeTablePropagation` | boolean | true | Enable route propagation |
+| `externalName` | string | - | Attachment ID to import |
+| `managementPolicies` | []string | top-level | Management operations for the attachment |
+| `forProvider` | object | {} | Pass-through for attachment forProvider fields (`tags` is the complete tag set) |
 
 ### spec.flowLogs
 
@@ -623,6 +681,9 @@ spec:
 | `config.logDestinationArn` | string | - | Destination ARN |
 | `config.trafficType` | string | ALL | `ALL`, `ACCEPT`, `REJECT` |
 | `config.iamRoleArn` | string | - | IAM role for CloudWatch |
+| `externalName` | string | - | Flow log ID to import |
+| `managementPolicies` | []string | top-level | Management operations for the flow log |
+| `forProvider` | object | {} | Pass-through for flow log forProvider fields (`tags` is the complete tag set) |
 
 ## Status
 

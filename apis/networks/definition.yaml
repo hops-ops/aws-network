@@ -163,6 +163,19 @@ spec:
                           externalName:
                             type: string
                             description: Existing IPv4 VPC resource-planning pool ID to import.
+                          cidrExternalName:
+                            type: string
+                            description: |
+                              External name of the VPC CIDR already provisioned
+                              to that pool, to import it: "<cidr>_<pool id>".
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for the IPv4 planning pool's forProvider
+                              fields. Each key replaces the template's whole value for
+                              that key: tags is the complete tag set (nothing is
+                              stamped; {} for no tags).
+                            x-kubernetes-preserve-unknown-fields: true
                       ipv6:
                         type: object
                         description: IPv6 VPC resource-planning pool configuration.
@@ -177,6 +190,19 @@ spec:
                           externalName:
                             type: string
                             description: Existing IPv6 VPC resource-planning pool ID to import.
+                          cidrExternalName:
+                            type: string
+                            description: |
+                              External name of the VPC CIDR already provisioned
+                              to that pool, to import it: "<cidr>_<pool id>".
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for the IPv6 planning pool's forProvider
+                              fields. Each key replaces the template's whole value for
+                              that key: tags is the complete tag set (nothing is
+                              stamped; {} for no tags).
+                            x-kubernetes-preserve-unknown-fields: true
                           publicIpSource:
                             type: string
                             description: Public IPv6 source inherited from the regional GUA pool.
@@ -249,6 +275,19 @@ spec:
                       Map of subnet keys to existing AWS subnet IDs for import.
                       Keys use pattern "{tier}-{az}" (e.g., "public-a", "private-b").
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of subnet keys ("{tier}-{az}", as in externalNames)
+                      to forProvider fields of that subnet. Each key inside
+                      replaces the template's whole value for that key: tags is
+                      the complete tag set of that one subnet (nothing is
+                      stamped; {} for no tags). mapPublicIpOnLaunch states the
+                      subnet's own setting; omitted, it is true for public
+                      subnets and false for private ones.
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
                   managementPolicies:
                     type: array
                     description: Management operations for layout subnets. Overrides top-level if set.
@@ -268,7 +307,10 @@ spec:
                 description: AWS region for all managed resources.
               tags:
                 type: object
-                description: Custom tags applied to all AWS resources. Merged with default tags (hops.ops.com.ai/managed, hops.ops.com.ai/<kind>).
+                description: |
+                  Custom tags applied to all AWS resources. Merged with default tags
+                  (hops.ops.com.ai/managed, hops.ops.com.ai/<kind>). A resource whose
+                  forProvider states tags gets exactly those instead.
                 additionalProperties:
                   type: string
                 x-kubernetes-preserve-unknown-fields: true
@@ -335,7 +377,12 @@ spec:
                             default: false
                   forProvider:
                     type: object
-                    description: Pass-through for VPC forProvider fields.
+                    description: |
+                      Pass-through for VPC forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                      enableDnsHostnames and enableDnsSupport are true unless
+                      stated here.
                     x-kubernetes-preserve-unknown-fields: true
 
               # Subnet Configuration
@@ -407,6 +454,15 @@ spec:
                             Whether network interfaces created in this subnet
                             get an IPv6 address. Only used when a CIDR above is
                             set; omitted means true.
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this subnet's forProvider fields. Each key
+                        replaces the template's whole value for that key: tags is the
+                        complete tag set (nothing is stamped; {} for no tags).
+                        mapPublicIpOnLaunch states the subnet's own setting;
+                        omitted, it follows public.
+                      x-kubernetes-preserve-unknown-fields: true
 
               # Internet Gateway
               internetGateway:
@@ -430,6 +486,13 @@ spec:
                       - Update
                       - Delete
                       - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for IGW forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
 
               # Egress-Only Internet Gateway (IPv6)
               egressOnlyInternetGateway:
@@ -453,6 +516,13 @@ spec:
                       - Update
                       - Delete
                       - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for EIGW forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
 
               # NAT Gateway Strategy
               nat:
@@ -517,6 +587,28 @@ spec:
                       Map of AZ suffix to existing EIP allocation IDs for import.
                       Keys are AZ suffixes (e.g., "a", "b", "c").
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of AZ suffix (as in externalNames) to forProvider
+                      fields of that NAT gateway. Each key inside replaces the
+                      template's whole value for that key: tags is the complete
+                      tag set of that one NAT gateway (nothing is stamped; {}
+                      for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  eipForProvider:
+                    type: object
+                    description: |
+                      Map of AZ suffix (as in eipExternalNames) to forProvider
+                      fields of that elastic IP. Each key inside replaces the
+                      template's whole value for that key: tags is the complete
+                      tag set of that one elastic IP (nothing is stamped; {}
+                      for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
 
               # Route Tables
               routeTables:
@@ -549,6 +641,17 @@ spec:
                       "{tier}-{az}" (e.g., "public-a", "private-b"). Use subnet
                       names when two listed subnets of one tier share a zone.
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of route table keys ("public", "private-{az}", as in
+                      externalNames) to forProvider fields of that route table.
+                      Each key inside replaces the template's whole value for
+                      that key: tags is the complete tag set of that one route
+                      table (nothing is stamped; {} for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
 
               # Transit Gateway
               transitGateway:
@@ -559,6 +662,31 @@ spec:
                     type: boolean
                     description: Enable Transit Gateway attachment.
                     default: false
+                  externalName:
+                    type: string
+                    description: |
+                      Transit Gateway VPC attachment ID to adopt (e.g., tgw-attach-0123456789abcdef0).
+                      When set, Crossplane imports the existing attachment instead of creating a new one.
+                  managementPolicies:
+                    type: array
+                    description: Management operations for the attachment. Overrides top-level if set.
+                    items:
+                      type: string
+                      enum:
+                      - "*"
+                      - Create
+                      - Observe
+                      - Update
+                      - Delete
+                      - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for attachment forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                      subnetIdRefs lists every private subnet unless stated here.
+                    x-kubernetes-preserve-unknown-fields: true
                   config:
                     type: object
                     properties:
@@ -579,6 +707,30 @@ spec:
                     type: boolean
                     description: Enable VPC Flow Logs.
                     default: false
+                  externalName:
+                    type: string
+                    description: |
+                      Flow log ID to adopt (e.g., fl-0123456789abcdef0).
+                      When set, Crossplane imports the existing flow log instead of creating a new one.
+                  managementPolicies:
+                    type: array
+                    description: Management operations for the flow log. Overrides top-level if set.
+                    items:
+                      type: string
+                      enum:
+                      - "*"
+                      - Create
+                      - Observe
+                      - Update
+                      - Delete
+                      - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for flow log forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
                   config:
                     type: object
                     properties:

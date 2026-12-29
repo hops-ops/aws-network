@@ -13,9 +13,12 @@ metadata:
   name: {{ $state.network.name }}-tgw-attachment
   annotations:
     {{ setResourceNameAnnotation "tgw-attachment" }}
+    {{- if $state.network.tgw.externalName }}
+    crossplane.io/external-name: {{ $state.network.tgw.externalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
-  managementPolicies: {{ $state.network.managementPolicies | toJson }}
+  managementPolicies: {{ $state.network.tgw.managementPolicies | toJson }}
   forProvider:
     region: {{ $state.network.region }}
     transitGatewayId: {{ $state.network.tgw.id }}
@@ -27,6 +30,9 @@ spec:
     {{- end }}
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $state.network.tgw.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}

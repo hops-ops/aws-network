@@ -7,6 +7,11 @@
 #
 # Write each value as AWS reports it. IPv6 CIDRs are compared as plain strings
 # by the provider ("2600:1f16:abc::/64", not "2600:1f16:abc:0::/64").
+#
+# Tags: without forProvider.tags a resource is rendered with the tags a Network
+# stamps (Name, hops.ops.com.ai/*, kubernetes.io/role/* on subnets, spec.tags).
+# forProvider.tags next to an external name is the complete tag set of that one
+# resource, as it is in AWS ({} when it has none).
 
 apiVersion: aws.hops.ops.com.ai/v1alpha1
 kind: Network
@@ -25,9 +30,19 @@ spec:
     ipv6:
       amazonProvided:
         enabled: true
+    # Any VPC field; each key replaces what the Network would render.
+    forProvider:
+      instanceTenancy: default
+      tags:
+        Name: prod
+        crossplane-kind: vpc.ec2.aws.upbound.io
+        crossplane-name: prod
+        crossplane-providerconfig: default
 
   # Listed subnets: any mix of zones per tier. ipv6.assignAddressOnCreation
   # states the subnet's own setting; omitted means true.
+  # forProvider.mapPublicIpOnLaunch states the subnet's own setting; omitted,
+  # it is true for a public subnet and false for a private one.
   subnets:
   - name: import-observe-only-public-a
     externalName: "subnet-0111111111111111a"
@@ -37,6 +52,11 @@ spec:
     ipv6:
       amazonProvidedCidr: "2600:1f16:abc::/64"
       assignAddressOnCreation: false
+    forProvider:
+      mapPublicIpOnLaunch: false
+      tags:
+        Name: prod-public-a
+        kubernetes.io/role/elb: "1"
   - name: import-observe-only-private-a
     externalName: "subnet-0333333333333333a"
     cidr: "10.20.16.0/20"
@@ -44,6 +64,10 @@ spec:
     ipv6:
       amazonProvidedCidr: "2600:1f16:abc:1::/64"
       assignAddressOnCreation: false
+    forProvider:
+      tags:
+        Name: prod-private-a
+        Notes: "owner: platform"
   - name: import-observe-only-private-b
     externalName: "subnet-0444444444444444b"
     cidr: "10.20.32.0/20"
@@ -51,12 +75,19 @@ spec:
     ipv6:
       amazonProvidedCidr: "2600:1f16:abc:2::/64"
       assignAddressOnCreation: true
+    forProvider:
+      tags: {}
 
   internetGateway:
     externalName: "igw-0123456789abcdef0"
+    forProvider:
+      tags:
+        Name: prod
 
   egressOnlyInternetGateway:
     externalName: "eigw-0123456789abcdef0"
+    forProvider:
+      tags: {}
 
   # One public route table; one private route table per zone.
   routeTables:
@@ -69,6 +100,17 @@ spec:
       import-observe-only-public-a: "rtbassoc-0aaaa11111111111a"
       import-observe-only-private-a: "rtbassoc-0cccc33333333333a"
       import-observe-only-private-b: "rtbassoc-0dddd44444444444b"
+    # Keyed like externalNames.
+    forProvider:
+      public:
+        tags:
+          Name: prod-public
+      private-a:
+        tags:
+          Name: prod-private-a
+      private-b:
+        tags:
+          Name: prod-private-b
 
   # One NAT gateway, in the zone of the only public subnet.
   nat:
@@ -78,3 +120,37 @@ spec:
       a: "nat-0ddddddddddddddd0"
     eipExternalNames:
       a: "eipalloc-0eeeeeeeeeeeeeee0"
+    # Keyed by zone, like externalNames and eipExternalNames.
+    forProvider:
+      a:
+        tags:
+          Name: prod-nat-a
+    eipForProvider:
+      a:
+        tags: {}
+
+  # AWS assigns the ids of an attachment and a flow log: state them to import.
+  # The attachment is rendered once the VPC is observed ready.
+  transitGateway:
+    enabled: true
+    externalName: "tgw-attach-0123456789abcdef0"
+    config:
+      tgwId: "tgw-0123456789abcdef0"
+    forProvider:
+      # The subnets the attachment is in (all private subnets when omitted).
+      subnetIdRefs:
+      - name: import-observe-only-private-a
+      - name: import-observe-only-private-b
+      tags:
+        Name: prod-core
+
+  flowLogs:
+    enabled: true
+    externalName: "fl-0123456789abcdef0"
+    config:
+      destination: s3
+      logDestinationArn: "arn:aws:s3:::prod-vpc-flow-logs"
+      trafficType: ALL
+    forProvider:
+      tags:
+        Name: prod-flow-logs

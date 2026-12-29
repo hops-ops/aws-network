@@ -37,6 +37,9 @@ spec:
     tags:
       Name: {{ $state.network.name }}-ipv4-planning
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $planning.ipv4.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $planning.providerConfigRef.name | quote }}
     kind: {{ $planning.providerConfigRef.kind }}
@@ -104,6 +107,9 @@ spec:
     tags:
       Name: {{ $state.network.name }}-ipv6-planning
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $planning.ipv6.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $planning.providerConfigRef.name | quote }}
     kind: {{ $planning.providerConfigRef.kind }}

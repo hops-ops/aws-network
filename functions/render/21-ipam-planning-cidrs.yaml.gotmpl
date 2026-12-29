@@ -16,6 +16,9 @@ metadata:
   name: {{ $state.network.name }}-ipv4-planning-cidr
   annotations:
     {{ setResourceNameAnnotation "ipam-planning-ipv4-cidr" }}
+    {{- if $planning.ipv4.cidrExternalName }}
+    crossplane.io/external-name: {{ $planning.ipv4.cidrExternalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
   managementPolicies: {{ $planning.managementPolicies | toJson }}
@@ -60,6 +63,9 @@ metadata:
   name: {{ $state.network.name }}-ipv6-planning-cidr
   annotations:
     {{ setResourceNameAnnotation "ipam-planning-ipv6-cidr" }}
+    {{- if $planning.ipv6.cidrExternalName }}
+    crossplane.io/external-name: {{ $planning.ipv6.cidrExternalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
   managementPolicies: {{ $planning.managementPolicies | toJson }}

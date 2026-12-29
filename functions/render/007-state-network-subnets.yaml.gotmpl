@@ -79,6 +79,7 @@
       "mapPublicIpOnLaunch" $mapPublicIp
       "tags" $subnetTags
       "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" $tier "hops.ops.com.ai/az" $azSuffix))
+      "forProvider" ($subnet.forProvider | default dict)
       "ipv6CidrBlock" $subnetIpv6Cidr
       "assignIpv6AddressOnCreation" $assignIpv6
     }}
@@ -161,6 +162,7 @@
           "mapPublicIpOnLaunch" true
           "tags" $subnetTags
           "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "public" "hops.ops.com.ai/az" $az))
+          "forProvider" (get $eff.subnetLayout.forProvider $subnetKey | default dict)
           "ipv6CidrBlock" ""
           "assignIpv6AddressOnCreation" (ne $subnetIpv6IpamPoolId "")
         }}
@@ -197,6 +199,7 @@
           "mapPublicIpOnLaunch" false
           "tags" $subnetTags
           "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private" "hops.ops.com.ai/az" $az))
+          "forProvider" (get $eff.subnetLayout.forProvider $subnetKey | default dict)
           "ipv6CidrBlock" ""
           "assignIpv6AddressOnCreation" (ne $subnetIpv6IpamPoolId "")
         }}
@@ -308,6 +311,7 @@
           "mapPublicIpOnLaunch" true
           "tags" $subnetTags
           "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "public" "hops.ops.com.ai/az" $az))
+          "forProvider" (get $eff.subnetLayout.forProvider $subnetKey | default dict)
           "ipv6IpamPoolId" $subnetIpv6IpamPoolId
           "ipv6NetmaskLength" $eff.subnetLayout.ipv6NetmaskLength
           "ipv6CidrBlock" $ipv6CidrBlock
@@ -365,6 +369,7 @@
           "mapPublicIpOnLaunch" false
           "tags" $subnetTags
           "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private" "hops.ops.com.ai/az" $az))
+          "forProvider" (get $eff.subnetLayout.forProvider $subnetKey | default dict)
           "ipv6IpamPoolId" $subnetIpv6IpamPoolId
           "ipv6NetmaskLength" $eff.subnetLayout.ipv6NetmaskLength
           "ipv6CidrBlock" $ipv6CidrBlock

@@ -13,9 +13,12 @@ metadata:
   name: {{ $state.network.name }}-flow-log
   annotations:
     {{ setResourceNameAnnotation "flow-log" }}
+    {{- if $state.network.flowLogs.externalName }}
+    crossplane.io/external-name: {{ $state.network.flowLogs.externalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
-  managementPolicies: {{ $state.network.managementPolicies | toJson }}
+  managementPolicies: {{ $state.network.flowLogs.managementPolicies | toJson }}
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
@@ -33,6 +36,9 @@ spec:
     {{- end }}
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $state.network.flowLogs.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}

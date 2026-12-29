@@ -26,6 +26,9 @@ spec:
     tags:
       Name: {{ $state.network.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $state.network.igw.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}

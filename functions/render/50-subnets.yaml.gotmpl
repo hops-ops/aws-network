@@ -50,6 +50,9 @@ spec:
     {{- end }}
     tags:
       {{ $subnet.tags | toYaml | nindent 6 }}
+    {{- with $subnet.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
@@ -167,6 +170,9 @@ spec:
     {{- end }}
     tags:
       {{ $subnet.tags | toYaml | nindent 6 }}
+    {{- with $subnet.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}

@@ -32,6 +32,9 @@ spec:
     tags:
       Name: {{ $state.network.routeTables.publicRouteTableName | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with (get $state.network.routeTables.forProvider "public") }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
@@ -116,6 +119,9 @@ spec:
     tags:
       Name: {{ $rt.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with (get $state.network.routeTables.forProvider $privateRtKey) }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
     name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
