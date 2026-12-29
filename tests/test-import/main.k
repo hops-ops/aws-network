@@ -214,4 +214,36 @@ _associations = _test("association-external-names-by-subnet-name", _network("rta
     {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-data-a-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-data-a"}}, spec.forProvider.routeTableIdRef.name = "rta-private-rt-a"}
     {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-app-b-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-private-b"}}, spec.forProvider.routeTableIdRef.name = "rta-private-rt-b"}
 ])
-items = [_liveShape] + _listedIpv6 + _canonical + [_associations]
+
+# -----------------------------------------------------------------------------
+# An explicit false is honoured; an absent key keeps the default (true).
+# -----------------------------------------------------------------------------
+_layoutTiers = lambda name: str, layout: any, subnets: int, tiers: [str], absent: [str] -> any {
+    _test("layout-tier-" + name, _network(name, {
+        region = "us-east-1"
+        vpc.cidr = "10.0.0.0/16"
+        subnetLayout = layout | {availabilityZones = ["a", "b"]}
+    }), [], [{
+        apiVersion = "aws.hops.ops.com.ai/v1alpha1"
+        kind = "Network"
+        metadata.name = name
+        "(length(spec.crossplane.resourceRefs[?kind == 'Subnet']))" = subnets
+        status.network.subnets = {"(contains(keys(@), '${tier}'))": True for tier in tiers} | {"(contains(keys(@), '${tier}'))": False for tier in absent}
+    }])
+}
+
+_explicitFalse = [
+    _layoutTiers("private-false", {private.enabled = False}, 2, ["public"], ["private"])
+    _layoutTiers("public-false", {public.enabled = False}, 2, ["private"], ["public"])
+    _layoutTiers("both-absent", {}, 4, ["public", "private"], [])
+    _layoutTiers("both-true", {public.enabled = True, private.enabled = True}, 4, ["public", "private"], [])
+    _test("vpc-dns-explicit-false", _network("dns-off", {
+        region = "us-east-1"
+        vpc = {cidr = "10.0.0.0/16", forProvider = {enableDnsHostnames = False, enableDnsSupport = False}}
+    }), [], [{apiVersion = _ec2, kind = "VPC", metadata.name = "dns-off", spec.forProvider = {enableDnsHostnames = False, enableDnsSupport = False}}])
+    _test("vpc-dns-one-false", _network("dns-mixed", {
+        region = "us-east-1"
+        vpc = {cidr = "10.0.0.0/16", forProvider.enableDnsHostnames = False}
+    }), [], [{apiVersion = _ec2, kind = "VPC", metadata.name = "dns-mixed", spec.forProvider = {enableDnsHostnames = False, enableDnsSupport = True}}])
+]
+items = [_liveShape] + _listedIpv6 + _canonical + [_associations] + _explicitFalse
