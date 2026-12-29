@@ -60,6 +60,68 @@ _subnet = lambda name: str, forProvider: any -> any {
 }
 
 # -----------------------------------------------------------------------------
+# The shape the layout cannot hold: public in zone a only, private in a and b,
+# an IPv6 /64 on every subnet, one NAT gateway. Observe-only, every ID given.
+# -----------------------------------------------------------------------------
+_liveShape = _test("import-listed-subnets-observe-only", _network("scan", {
+    managementPolicies = _observe
+    region = "us-east-2"
+    vpc = {cidr = "10.20.0.0/16", externalName = "vpc-0123456789abcdef0", ipv6.amazonProvided.enabled = True}
+    subnets = [
+        {name = "scan-public-a", externalName = "subnet-0aaa", cidr = "10.20.0.0/24", availabilityZone = "a", public = True, ipv6 = {amazonProvidedCidr = "2600:1f16:abc::/64", assignAddressOnCreation = False}}
+        {name = "scan-private-a", externalName = "subnet-0bbb", cidr = "10.20.16.0/20", availabilityZone = "a", public = False, ipv6 = {amazonProvidedCidr = "2600:1f16:abc:1::/64", assignAddressOnCreation = False}}
+        {name = "scan-private-b", externalName = "subnet-0ccc", cidr = "10.20.32.0/20", availabilityZone = "b", public = False, ipv6 = {amazonProvidedCidr = "2600:1f16:abc:2::/64", assignAddressOnCreation = True}}
+    ]
+    internetGateway.externalName = "igw-0123"
+    egressOnlyInternetGateway.externalName = "eigw-0123"
+    routeTables = {
+        externalNames = {public = "rtb-0pub", "private-a" = "rtb-0pra", "private-b" = "rtb-0prb"}
+        associationExternalNames = {"scan-public-a" = "rtbassoc-0aaa", "scan-private-a" = "rtbassoc-0bbb", "scan-private-b" = "rtbassoc-0ccc"}
+    }
+    nat = {enabled = True, strategy = "SingleAz", externalNames.a = "nat-0123", eipExternalNames.a = "eipalloc-0123"}
+}), [], [
+    _imported("VPC", "scan", "vpc-0123456789abcdef0", {cidrBlock = "10.20.0.0/16", assignGeneratedIpv6CidrBlock = True})
+    _imported("Subnet", "scan-public-a", "subnet-0aaa", {
+        availabilityZone = "us-east-2a", cidrBlock = "10.20.0.0/24", mapPublicIpOnLaunch = True
+        ipv6CidrBlock = "2600:1f16:abc::/64", assignIpv6AddressOnCreation = False
+    })
+    _imported("Subnet", "scan-private-a", "subnet-0bbb", {
+        availabilityZone = "us-east-2a", cidrBlock = "10.20.16.0/20", mapPublicIpOnLaunch = False
+        ipv6CidrBlock = "2600:1f16:abc:1::/64", assignIpv6AddressOnCreation = False
+    })
+    _imported("Subnet", "scan-private-b", "subnet-0ccc", {
+        availabilityZone = "us-east-2b", cidrBlock = "10.20.32.0/20", mapPublicIpOnLaunch = False
+        ipv6CidrBlock = "2600:1f16:abc:2::/64", assignIpv6AddressOnCreation = True
+    })
+    _imported("InternetGateway", "scan", "igw-0123", {vpcIdRef.name = "scan"})
+    _imported("EgressOnlyInternetGateway", "scan", "eigw-0123", {vpcIdRef.name = "scan"})
+    _imported("RouteTable", "scan-public", "rtb-0pub", {vpcIdRef.name = "scan"})
+    _imported("RouteTable", "scan-private-rt-a", "rtb-0pra", {vpcIdRef.name = "scan"})
+    _imported("RouteTable", "scan-private-rt-b", "rtb-0prb", {vpcIdRef.name = "scan"})
+    _imported("RouteTableAssociation", "scan-public-a-rta", "rtbassoc-0aaa", {routeTableIdRef.name = "scan-public", subnetIdRef.name = "scan-public-a"})
+    _imported("RouteTableAssociation", "scan-private-a-rta", "rtbassoc-0bbb", {routeTableIdRef.name = "scan-private-rt-a", subnetIdRef.name = "scan-private-a"})
+    _imported("RouteTableAssociation", "scan-private-b-rta", "rtbassoc-0ccc", {routeTableIdRef.name = "scan-private-rt-b", subnetIdRef.name = "scan-private-b"})
+    _imported("EIP", "scan-nat-eip-a", "eipalloc-0123", {domain = "vpc"})
+    _imported("NATGateway", "scan-nat-a", "nat-0123", {subnetIdRef.name = "scan-public-a", allocationIdRef.name = "scan-nat-eip-a"})
+    # Routes take no external name: the provider derives it from table and destination.
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-public-default-ipv4", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-public", gatewayIdRef.name = "scan"}}}
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-public-default-ipv6", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-public", gatewayIdRef.name = "scan"}}}
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-rt-private-a-default-ipv4", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-private-rt-a", natGatewayIdRef.name = "scan-nat-a"}}}
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-rt-private-b-default-ipv4", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-private-rt-b", natGatewayIdRef.name = "scan-nat-a"}}}
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-rt-private-a-default-ipv6", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-private-rt-a", egressOnlyGatewayIdRef.name = "scan"}}}
+    {apiVersion = _ec2, kind = "Route", metadata.name = "scan-rt-private-b-default-ipv6", spec = {managementPolicies = _observe, forProvider = {routeTableIdRef.name = "scan-private-rt-b", egressOnlyGatewayIdRef.name = "scan"}}}
+    # Exactly the listed resources: one NAT gateway, three subnets, three route tables.
+    {
+        apiVersion = "aws.hops.ops.com.ai/v1alpha1"
+        kind = "Network"
+        metadata.name = "scan"
+        "(length(spec.crossplane.resourceRefs[?kind == 'Subnet']))" = 3
+        "(length(spec.crossplane.resourceRefs[?kind == 'RouteTable']))" = 3
+        "(length(spec.crossplane.resourceRefs[?kind == 'NATGateway']))" = 1
+    }
+])
+
+# -----------------------------------------------------------------------------
 # Listed subnets and IPv6
 # -----------------------------------------------------------------------------
 _listed = lambda name: str, subnets: [any] -> any {
@@ -126,4 +188,30 @@ _canonical = [
         "public-a" = "2600:1f16:abc::/64", "private-b" = "2600:1f16:abc:3::/64"
     })
 ]
-items = _listedIpv6 + _canonical
+
+# -----------------------------------------------------------------------------
+# Association external names: by subnet name first, then "{tier}-{az}".
+# -----------------------------------------------------------------------------
+_associations = _test("association-external-names-by-subnet-name", _network("rta", {
+    region = "us-east-1"
+    vpc.cidr = "10.0.0.0/16"
+    subnets = [
+        {name = "rta-public-a", availabilityZone = "a", cidr = "10.0.0.0/24", public = True}
+        {name = "rta-app-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+        {name = "rta-data-a", availabilityZone = "a", cidr = "10.0.32.0/20"}
+        {name = "rta-app-b", availabilityZone = "b", cidr = "10.0.48.0/20"}
+    ]
+    routeTables.associationExternalNames = {
+        "public-a" = "rtbassoc-public-a"
+        "rta-app-a" = "rtbassoc-app-a"
+        "rta-data-a" = "rtbassoc-data-a"
+        "private-b" = "rtbassoc-private-b"
+    }
+}), [], [
+    {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-public-a-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-public-a"}}}
+    # Two private subnets in one zone: distinct associations, one shared route table.
+    {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-app-a-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-app-a"}}, spec.forProvider.routeTableIdRef.name = "rta-private-rt-a"}
+    {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-data-a-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-data-a"}}, spec.forProvider.routeTableIdRef.name = "rta-private-rt-a"}
+    {apiVersion = _ec2, kind = "RouteTableAssociation", metadata = {name = "rta-app-b-rta", annotations = {"crossplane.io/external-name" = "rtbassoc-private-b"}}, spec.forProvider.routeTableIdRef.name = "rta-private-rt-b"}
+])
+items = [_liveShape] + _listedIpv6 + _canonical + [_associations]

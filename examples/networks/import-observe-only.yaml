@@ -1,0 +1,80 @@
+# Observe-Only Import of an Existing VPC
+# ======================================
+# Adopts a VPC whose shape the subnet layout cannot describe: a public subnet
+# in one zone, private subnets in two, every subnet with an IPv6 /64.
+# Every resource is listed with its AWS ID and managementPolicies: ["Observe"],
+# so Crossplane reads the resources and changes nothing.
+#
+# Write each value as AWS reports it. IPv6 CIDRs are compared as plain strings
+# by the provider ("2600:1f16:abc::/64", not "2600:1f16:abc:0::/64").
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-observe-only
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.20.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    ipv6:
+      amazonProvided:
+        enabled: true
+
+  # Listed subnets: any mix of zones per tier. ipv6.assignAddressOnCreation
+  # states the subnet's own setting; omitted means true.
+  subnets:
+  - name: import-observe-only-public-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.20.0.0/24"
+    availabilityZone: a
+    public: true
+    ipv6:
+      amazonProvidedCidr: "2600:1f16:abc::/64"
+      assignAddressOnCreation: false
+  - name: import-observe-only-private-a
+    externalName: "subnet-0333333333333333a"
+    cidr: "10.20.16.0/20"
+    availabilityZone: a
+    ipv6:
+      amazonProvidedCidr: "2600:1f16:abc:1::/64"
+      assignAddressOnCreation: false
+  - name: import-observe-only-private-b
+    externalName: "subnet-0444444444444444b"
+    cidr: "10.20.32.0/20"
+    availabilityZone: b
+    ipv6:
+      amazonProvidedCidr: "2600:1f16:abc:2::/64"
+      assignAddressOnCreation: true
+
+  internetGateway:
+    externalName: "igw-0123456789abcdef0"
+
+  egressOnlyInternetGateway:
+    externalName: "eigw-0123456789abcdef0"
+
+  # One public route table; one private route table per zone.
+  routeTables:
+    externalNames:
+      public: "rtb-0aaaaaaaaaaaaaaa0"
+      private-a: "rtb-0bbbbbbbbbbbbbbb1"
+      private-b: "rtb-0ccccccccccccccc2"
+    # Keyed by subnet name ("{tier}-{az}" keys also work).
+    associationExternalNames:
+      import-observe-only-public-a: "rtbassoc-0aaaa11111111111a"
+      import-observe-only-private-a: "rtbassoc-0cccc33333333333a"
+      import-observe-only-private-b: "rtbassoc-0dddd44444444444b"
+
+  # One NAT gateway, in the zone of the only public subnet.
+  nat:
+    enabled: true
+    strategy: SingleAz
+    externalNames:
+      a: "nat-0ddddddddddddddd0"
+    eipExternalNames:
+      a: "eipalloc-0eeeeeeeeeeeeeee0"

@@ -545,7 +545,9 @@ spec:
                     type: object
                     description: |
                       Map of subnet keys to existing route table association IDs for import.
-                      Keys use pattern "{tier}-{az}" (e.g., "public-a", "private-b").
+                      Keys are subnet names, falling back to the pattern
+                      "{tier}-{az}" (e.g., "public-a", "private-b"). Use subnet
+                      names when two listed subnets of one tier share a zone.
                     x-kubernetes-preserve-unknown-fields: true
 
               # Transit Gateway

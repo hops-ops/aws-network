@@ -471,6 +471,46 @@ spec:
       trafficType: ALL
 ```
 
+### Importing an Existing VPC
+
+List what exists and let Crossplane observe it. `examples/networks/import-observe-only.yaml`
+imports a VPC with a public subnet in one zone and private subnets in two:
+
+```yaml
+spec:
+  managementPolicies: ["Observe"]
+  vpc:
+    cidr: "10.20.0.0/16"
+    externalName: vpc-0123456789abcdef0
+    ipv6:
+      amazonProvided:
+        enabled: true
+  subnets:
+    - name: prod-public-a
+      externalName: subnet-0111111111111111a
+      cidr: "10.20.0.0/24"
+      availabilityZone: a
+      public: true
+      ipv6:
+        amazonProvidedCidr: "2600:1f16:abc::/64"
+        assignAddressOnCreation: false
+  routeTables:
+    externalNames:
+      public: rtb-0aaaaaaaaaaaaaaa0
+    associationExternalNames:
+      prod-public-a: rtbassoc-0aaaa11111111111a
+```
+
+- Write values as AWS reports them. The provider compares an IPv6 CIDR as a
+  plain string: `2600:1f16:abc::/64`, not `2600:1f16:abc:0::/64`.
+- A listed subnet without `ipv6` renders no IPv6 fields. State the /64 of every
+  subnet that has one: when the provider updates a subnet whose spec names no
+  IPv6 block, it removes the block.
+- `routeTables.associationExternalNames` is keyed by subnet name, falling back
+  to `{tier}-{az}`.
+- Private subnets share one route table per zone (`private-{az}`), so two
+  private subnets in one zone with separate route tables cannot be expressed.
+
 ## Cost Summary
 
 | Configuration | NAT Strategy | Monthly Cost |
