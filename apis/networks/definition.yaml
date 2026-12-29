@@ -751,5 +751,7 @@ spec:
                     properties:
                       id:
                         type: string
+                      ready:
+                        type: boolean
                       state:
                         type: string
