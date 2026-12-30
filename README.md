@@ -520,6 +520,18 @@ spec:
 - A listed subnet without `ipv6` renders no IPv6 fields. State the /64 of every
   subnet that has one: when the provider updates a subnet whose spec names no
   IPv6 block, it removes the block.
+- An IPv6-only subnet (AWS reports `Ipv6Native: true` and no `CidrBlock`) goes in
+  `subnets[]` like any other:
+  - It has `ipv6.native: true` and its /64, and no `cidr`.
+  - Like for every subnet, `ipv6.assignAddressOnCreation: false` when AWS
+    reports that. What AWS reports as true of `enableDns64` and
+    `enableResourceNameDnsAaaaRecordOnLaunch`, and a
+    `privateDnsHostnameTypeOnLaunch` of `resource-name`, go in `forProvider`.
+  - A table that only IPv6-only subnets use has the default route `::/0` and no
+    `0.0.0.0/0`. If AWS has one, state it in `routeTables.routes`. So too a NAT64
+    route: `64:ff9b::/96` with the NAT gateway's ID as `target`.
+
+  See `examples/networks/import-ipv6-only-subnets.yaml`.
 - `routeTables.associationExternalNames` is keyed by subnet name, falling back
   to `{tier}-{az}`.
 - `forProvider` is a pass-through to the managed resource. Each key is rendered
@@ -557,7 +569,7 @@ spec:
   private one with it on, states it in its `forProvider`.
 - AWS assigns the ids of a transit gateway attachment and a flow log, so an
   import states `transitGateway.externalName` and `flowLogs.externalName`.
-  The attachment lists every private subnet unless
+  The attachment lists every private subnet that is not IPv6-only, unless
   `transitGateway.forProvider.subnetIdRefs` names the ones it is in.
 - `vpcEndpoints` lists the VPC's endpoints. Their associations are found by the
   external names of the endpoint and of the route tables and subnets it names,
@@ -676,10 +688,20 @@ association ID is observed. `subnetLayout` uses the primary range only.
 | `ipv6.ulaCidr` | string | No | ULA IPv6 /64 for subnet (used first when both are set) |
 | `ipv6.amazonProvidedCidr` | string | No | Amazon IPv6 /64 for subnet |
 | `ipv6.assignAddressOnCreation` | boolean | No | Assign IPv6 addresses to new interfaces; only used with a /64 (default: true) |
+| `ipv6.native` | boolean | No | IPv6-only subnet: a /64 and no `cidr`; see below (default: false) |
 | `externalName` | string | No | Subnet ID to import |
 | `forProvider` | object | No | Pass-through for this subnet's forProvider fields, e.g. `mapPublicIpOnLaunch`, `tags` (the complete tag set) |
 
-*Required unless using `ipam.ipv4`
+*Required unless using `ipam.ipv4` or `ipv6.native`
+
+An IPv6-only subnet has a route table and an association like any other. AWS
+fixes `ipv6.native` when it creates the subnet. What has no use without IPv4
+passes over the subnet: it maps no public IPv4 address, holds no NAT gateway and
+is not in the transit gateway attachment, and a route table that only IPv6-only
+subnets use has the default route `::/0` but not `0.0.0.0/0`. To reach IPv4
+addresses from it, set `enableDns64: true` in its `forProvider` and add a
+`64:ff9b::/96` route to a NAT gateway in `routeTables.routes`. `subnetLayout`
+makes no IPv6-only subnets.
 
 ### spec.ipam
 
@@ -735,7 +757,7 @@ subnet uses any more is deleted, unless `additionalKeys` lists it.
 | `associationExternalNames` | object | {} | Association IDs to import, keyed by subnet name or `{tier}-{az}` |
 | `forProvider` | object | {} | Pass-through per route table, keyed like `externalNames` (`tags` is the complete tag set) |
 | `routes` | object | {} | Routes per route table, keyed like `externalNames`; see below |
-| `defaultRoutes` | object | {} | Whether a table has the Network's default routes, per route table key. Omitted: yes if a subnet uses the table, no if only `additionalKeys` lists it |
+| `defaultRoutes` | object | {} | Whether a table has the Network's default routes, per route table key. Omitted: yes if a subnet uses the table (`0.0.0.0/0` only if one with a `cidr` does), no if only `additionalKeys` lists it |
 | `managementPolicies` | []string | top-level | Management operations for route tables, associations and routes |
 
 A route has a `destination` (IPv4 CIDR, IPv6 CIDR or `pl-` prefix list) and a

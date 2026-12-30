@@ -24,9 +24,12 @@ spec:
     transitGatewayId: {{ $state.network.tgw.id }}
     vpcIdRef:
       name: {{ $state.network.name | quote }}
+    {{- /* An attachment cannot be in an IPv6-only subnet. */}}
     subnetIdRefs:
     {{- range $subnet := $state.network.subnets.private }}
+    {{- if not $subnet.ipv6Native }}
       - name: {{ $subnet.name | quote }}
+    {{- end }}
     {{- end }}
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}

@@ -11,7 +11,7 @@
 # Public Subnets
 # ==============================================================================
 {{- range $subnet := $state.network.subnets.public }}
-{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "")) }}
+{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "") $subnet.ipv6Native) }}
 {{- $subnetExternalName := $subnet.externalName | default "" }}
 {{- $subnetMgmtPolicies := $subnet.managementPolicies | default $state.network.managementPolicies }}
 ---
@@ -37,6 +37,8 @@ spec:
     {{- if ne ($subnet.ipv4IpamPoolId | default "") "" }}
     ipv4IpamPoolId: {{ $subnet.ipv4IpamPoolId }}
     ipv4NetmaskLength: {{ $subnet.ipv4NetmaskLength }}
+    {{- else if $subnet.ipv6Native }}
+    ipv6Native: true
     {{- else }}
     cidrBlock: {{ $subnet.cidr }}
     {{- end }}
@@ -131,7 +133,7 @@ spec:
 # Private Subnets
 # ==============================================================================
 {{- range $subnet := $state.network.subnets.private }}
-{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "")) }}
+{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "") $subnet.ipv6Native) }}
 {{- $subnetExternalName := $subnet.externalName | default "" }}
 {{- $subnetMgmtPolicies := $subnet.managementPolicies | default $state.network.managementPolicies }}
 ---
@@ -157,6 +159,8 @@ spec:
     {{- if ne ($subnet.ipv4IpamPoolId | default "") "" }}
     ipv4IpamPoolId: {{ $subnet.ipv4IpamPoolId }}
     ipv4NetmaskLength: {{ $subnet.ipv4NetmaskLength }}
+    {{- else if $subnet.ipv6Native }}
+    ipv6Native: true
     {{- else }}
     cidrBlock: {{ $subnet.cidr }}
     {{- end }}

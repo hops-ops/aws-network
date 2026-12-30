@@ -72,8 +72,10 @@
       "name" $subnet.name
       "id" ($subnetObs.id | default "Pending")
       "availabilityZone" $subnet.az
-      "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending")
     }}
+    {{- if not $subnet.ipv6Native }}
+      {{- $subnetStatus = set $subnetStatus "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending") }}
+    {{- end }}
     {{- if $net.ipv6.enabled }}
       {{- $subnetStatus = set $subnetStatus "ipv6CidrBlock" ($subnetObs.ipv6Cidr | default "Pending") }}
     {{- end }}
@@ -90,8 +92,10 @@
       "name" $subnet.name
       "id" ($subnetObs.id | default "Pending")
       "availabilityZone" $subnet.az
-      "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending")
     }}
+    {{- if not $subnet.ipv6Native }}
+      {{- $subnetStatus = set $subnetStatus "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending") }}
+    {{- end }}
     {{- if $net.ipv6.enabled }}
       {{- $subnetStatus = set $subnetStatus "ipv6CidrBlock" ($subnetObs.ipv6Cidr | default "Pending") }}
     {{- end }}

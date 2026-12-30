@@ -46,6 +46,7 @@ jobs:
           { "example": "examples/networks/import-secondary-cidrs.yaml" },
           { "example": "examples/networks/import-vpc-endpoints.yaml" },
           { "example": "examples/networks/import-unused-route-tables.yaml" },
+          { "example": "examples/networks/import-ipv6-only-subnets.yaml" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/1" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/2" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/3" },

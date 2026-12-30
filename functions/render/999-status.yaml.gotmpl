@@ -70,7 +70,9 @@ status:
         - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
+          {{- if $subnet.ipv4CidrBlock }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
+          {{- end }}
           {{- if $subnet.ipv6CidrBlock }}
           ipv6CidrBlock: {{ $subnet.ipv6CidrBlock }}
           {{- end }}
@@ -82,7 +84,9 @@ status:
         - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
+          {{- if $subnet.ipv4CidrBlock }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
+          {{- end }}
           {{- if $subnet.ipv6CidrBlock }}
           ipv6CidrBlock: {{ $subnet.ipv6CidrBlock }}
           {{- end }}

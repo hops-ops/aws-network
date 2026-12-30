@@ -447,6 +447,9 @@ spec:
                   required:
                   - name
                   - availabilityZone
+                  x-kubernetes-validations:
+                  - rule: "!(has(self.cidr) && has(self.ipv6) && has(self.ipv6.native) && self.ipv6.native)"
+                    message: an IPv6-only subnet (ipv6.native) has no cidr.
                   properties:
                     name:
                       type: string
@@ -472,7 +475,8 @@ spec:
                       type: string
                       description: |
                         IPv4 CIDR block for the subnet.
-                        Optional when using networkAllocations.ipv4.
+                        Optional when using networkAllocations.ipv4. A listed
+                        subnet with neither a cidr nor ipv6.native is not rendered.
                     availabilityZone:
                       type: string
                       description: Availability zone suffix (a, b, c) or full AZ name.
@@ -501,7 +505,19 @@ spec:
                         has one IPv6 /64: ulaCidr when set, else amazonProvidedCidr.
                         It is rendered as written, so spell it the way EC2
                         reports it (e.g. "2600:1f18:abc::/64", not "...:abc:0::/64").
+                      x-kubernetes-validations:
+                      - rule: "!has(self.native) || !self.native || has(self.ulaCidr) || has(self.amazonProvidedCidr)"
+                        message: an IPv6-only subnet (native) needs its /64 in ulaCidr or amazonProvidedCidr.
                       properties:
+                        native:
+                          type: boolean
+                          description: |
+                            Whether the subnet is IPv6-only (AWS: Ipv6Native). It
+                            has a /64 and no cidr, and AWS fixes this at creation.
+                            It never maps a public IPv4 address, holds a NAT
+                            gateway or is in the transit gateway attachment, and
+                            its route table has the Network's 0.0.0.0/0 route only
+                            if a subnet with a cidr uses that table too.
                         ulaCidr:
                           type: string
                           description: |
@@ -798,8 +814,9 @@ spec:
                       Map of route table keys (as in externalNames) to whether the
                       Network renders its default routes in that table. Omitted
                       means true for a table that a subnet uses and false for one
-                      that only additionalKeys lists. State false for a table
-                      without them, such as that of an isolated subnet.
+                      that only additionalKeys lists; a table that only IPv6-only
+                      subnets use has ::/0 and no 0.0.0.0/0. State false for a
+                      table without them, such as that of an isolated subnet.
                     additionalProperties:
                       type: boolean
 
@@ -835,7 +852,8 @@ spec:
                       Pass-through for attachment forProvider fields. Each key
                       replaces the template's whole value for that key: tags is the
                       complete tag set (nothing is stamped; {} for no tags).
-                      subnetIdRefs lists every private subnet unless stated here.
+                      subnetIdRefs lists every private subnet that is not
+                      IPv6-only unless stated here.
                     x-kubernetes-preserve-unknown-fields: true
                   config:
                     type: object

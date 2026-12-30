@@ -49,6 +49,8 @@
     {{- if and $assignIpv6 (hasKey $subnetIpv6 "assignAddressOnCreation") }}
       {{- $assignIpv6 = $subnetIpv6.assignAddressOnCreation }}
     {{- end }}
+    # An IPv6-only subnet: no IPv4 range, so no public IPv4 address on launch.
+    {{- $ipv6Native := $subnetIpv6.native | default false }}
 
     # Normalize AZ to suffix only
     {{- $azSuffix := $subnetAz }}
@@ -69,7 +71,7 @@
     {{- $k8sRoleTag := "kubernetes.io/role/internal-elb" }}
     {{- if $isPublic }}
       {{- $tier = "public" }}
-      {{- $mapPublicIp = true }}
+      {{- $mapPublicIp = not $ipv6Native }}
       {{- $k8sRoleTag = "kubernetes.io/role/elb" }}
     {{- end }}
 
@@ -110,6 +112,7 @@
       "tags" $subnetTags
       "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" $tier "hops.ops.com.ai/az" $azSuffix))
       "forProvider" ($subnet.forProvider | default dict)
+      "ipv6Native" $ipv6Native
       "ipv6CidrBlock" $subnetIpv6Cidr
       "assignIpv6AddressOnCreation" $assignIpv6
       "routeTable" ($subnet.routeTable | default "")

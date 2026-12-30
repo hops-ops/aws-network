@@ -541,4 +541,90 @@ _additionalKeys = [
     ])
 ]
 
-items = _routeTables + _routes + _flowLogs + _secondaryCidrs + _vpcEndpoints + _additionalKeys
+# -----------------------------------------------------------------------------
+# subnets[].ipv6.native
+# -----------------------------------------------------------------------------
+_v6 = lambda name: str, az: str, cidr: str -> any {
+    {name = name, availabilityZone = az, ipv6 = {native = True, amazonProvidedCidr = cidr}}
+}
+_v6Network = {
+    vpc = {cidr = "10.0.0.0/16", ipv6.amazonProvided.enabled = True}
+    nat.enabled = True
+}
+
+_ipv6Only = [
+    # Tables of their own: only ::/0, through the tier's gateway, and the stated
+    # NAT64 route. The dual-stack subnets next to them are as before.
+    _test("ipv6-only-subnets-observe-only", _v6Network | {
+        managementPolicies = _observe
+        subnets = [
+            _pub("a", "10.0.0.0/24") | {ipv6.amazonProvidedCidr = "2600:1f16:abc::/64"}
+            _v6("edge-a", "a", "2600:1f16:abc:1::/64") | {public = True, routeTable = "edge", externalName = "subnet-0edge"}
+            {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20", ipv6.amazonProvidedCidr = "2600:1f16:abc:2::/64"}
+            _v6("pods-a", "a", "2600:1f16:abc:3::/64") | {ipv6.assignAddressOnCreation = False, routeTable = "pods", externalName = "subnet-0pods", forProvider = {enableDns64 = True, tags = {}}}
+        ]
+        routeTables = {
+            externalNames = {"public-edge" = "rtb-0edge", "private-pods" = "rtb-0pods"}
+            associationExternalNames = {"pods-a" = "rtbassoc-0pods"}
+            routes = {"private-pods" = [{destination = "64:ff9b::/96", target = "nat-0123"}]}
+        }
+    }, [], [
+        _imported("Subnet", "edge-a", "subnet-0edge", {
+            ipv6Native = True
+            ipv6CidrBlock = "2600:1f16:abc:1::/64"
+            assignIpv6AddressOnCreation = True
+            mapPublicIpOnLaunch = False
+            tags = {"hops.ops.com.ai/tier" = "public"}
+        } | _absent("cidrBlock"))
+        _imported("Subnet", "pods-a", "subnet-0pods", {
+            ipv6Native = True
+            ipv6CidrBlock = "2600:1f16:abc:3::/64"
+            assignIpv6AddressOnCreation = False
+            enableDns64 = True
+            mapPublicIpOnLaunch = False
+            "(length(keys(tags)))" = 0
+        } | _absent("cidrBlock"))
+        _mr("Subnet", "pub-a", {cidrBlock = "10.0.0.0/24", mapPublicIpOnLaunch = True} | _absent("ipv6Native"))
+        _mr("Subnet", "app-a", {cidrBlock = "10.0.16.0/20", ipv6CidrBlock = "2600:1f16:abc:2::/64"} | _absent("ipv6Native"))
+        _table("edge-a", "net-public-rt-edge")
+        _imported("RouteTableAssociation", "pods-a-rta", "rtbassoc-0pods", {routeTableIdRef.name = "net-private-rt-pods"})
+        _mr("Route", "net-rt-public-edge-default-ipv6", {destinationIpv6CidrBlock = "::/0", gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-pods-default-ipv6", {destinationIpv6CidrBlock = "::/0", egressOnlyGatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-pods.64-ff9b--96", {destinationIpv6CidrBlock = "64:ff9b::/96", natGatewayId = "nat-0123"})
+        # Two defaults each for public and private-a, one each for the IPv6-only tables, one stated.
+        _composed({Subnet = 4, RouteTable = 4, RouteTableAssociation = 4, Route = 7, NATGateway = 1})
+        _network({status.network.subnets = {
+            public = [{name = "pub-a", ipv4CidrBlock = "Pending"}, {name = "edge-a", "(contains(keys(@), 'ipv4CidrBlock'))" = False}]
+            private = [{name = "app-a", ipv4CidrBlock = "Pending"}, {name = "pods-a", id = "Pending", ipv6CidrBlock = "Pending", "(contains(keys(@), 'ipv4CidrBlock'))" = False}]
+        }})
+    ])
+    # A table keeps its IPv4 default for the subnet with an IPv4 range that is
+    # also on it, or when defaultRoutes says so; being listed in additionalKeys
+    # does not add one. The NAT gateway and the transit gateway attachment pass
+    # over the IPv6-only subnet listed first.
+    _test("ipv6-only-subnets-among-others", _v6Network | {
+        subnets = [
+            _v6("edge-a", "a", "2600:1f16:abc:1::/64") | {public = True}
+            _pub("a", "10.0.0.0/24")
+            _v6("pods-a", "a", "2600:1f16:abc:3::/64")
+            {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+            _v6("pods-b", "b", "2600:1f16:abc:4::/64")
+            _v6("pods-c", "c", "2600:1f16:abc:5::/64")
+        ]
+        routeTables = {additionalKeys = ["private-b"], defaultRoutes = {"private-c" = True}}
+        transitGateway = {enabled = True, config.tgwId = "tgw-0123"}
+    }, _ready([_observed("VPC", "net", "vpc", "vpc-0123", {})]), [
+        _table("pods-a", "net-private-rt-a")
+        _table("app-a", "net-private-rt-a")
+        _mr("Route", "net-public-default-ipv4", {gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-a-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _mr("Route", "net-rt-private-b-default-ipv6", {egressOnlyGatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-c-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _mr("NATGateway", "net-nat-a", {subnetIdRef.name = "pub-a"})
+        _mr("TransitGatewayVPCAttachment", "net-tgw-attachment", {"(length(subnetIdRefs))" = 1, subnetIdRefs = [{name = "app-a"}]})
+        # Two defaults for each of the four tables, less private-b's IPv4 one.
+        _composed({Subnet = 6, RouteTable = 4, Route = 7, NATGateway = 1})
+    ])
+]
+
+items = _routeTables + _routes + _flowLogs + _secondaryCidrs + _vpcEndpoints + _additionalKeys + _ipv6Only

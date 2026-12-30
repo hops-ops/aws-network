@@ -42,14 +42,22 @@
   {{- $singleNatSuffix = index $state.network.subnets.availabilityZones 0 }}
 {{- end }}
 
+# An IPv6-only subnet cannot hold a NAT gateway.
+{{- $natSubnets := list }}
+{{- range $subnet := $state.network.subnets.public }}
+  {{- if not $subnet.ipv6Native }}
+    {{- $natSubnets = append $natSubnets $subnet }}
+  {{- end }}
+{{- end }}
+
 {{- if and $natDesired (eq $natStrategyUpper "SINGLEAZ") (or (ne $eff.nat.singleAzSuffix "") (gt (len $eff.nat.additionalAzSuffixes) 0)) }}
   {{- $publicAzs := list }}
-  {{- range $subnet := $state.network.subnets.public }}
+  {{- range $subnet := $natSubnets }}
     {{- $publicAzs = append $publicAzs $subnet.azSuffix }}
   {{- end }}
   {{- range $suffix := concat (list $singleNatSuffix) $eff.nat.additionalAzSuffixes }}
     {{- if not (has $suffix $publicAzs) }}
-      {{- fail (printf "NAT AZ suffix %q must identify a configured public subnet" $suffix) }}
+      {{- fail (printf "NAT AZ suffix %q must identify a configured public subnet that has an IPv4 range" $suffix) }}
     {{- end }}
   {{- end }}
 {{- end }}
@@ -58,7 +66,7 @@
 {{- $natConfigsByAz := dict }}
 
 {{- if $natDesired }}
-  {{- range $subnet := $state.network.subnets.public }}
+  {{- range $subnet := $natSubnets }}
     {{- $azSuffix := $subnet.azSuffix }}
 
     # Determine if this AZ needs a NAT
@@ -177,17 +185,26 @@
   {{- end }}
 {{- end }}
 
+# The tables that a subnet with an IPv4 range uses.
+{{- $ipv4Tables := dict }}
+{{- range $subnet := concat $state.network.subnets.public $state.network.subnets.private }}
+  {{- if not $subnet.ipv6Native }}
+    {{- $_ := set $ipv4Tables $subnet.routeTableKey true }}
+  {{- end }}
+{{- end }}
+
 # A route table has one route per destination, so a default route is rendered
 # only where the table keeps them (defaultRoutes; omitted, a table that a subnet
-# uses does) and no route in routeTables.routes has that destination.
+# uses does, the IPv4 one only if a subnet with an IPv4 range uses it) and no
+# route in routeTables.routes has that destination.
 {{- range $key, $rt := $routeTablesByKey }}
   {{- $routes := get $eff.routeTables.routes $key | default list }}
-  {{- $defaults := not $rt.unused }}
+  {{- $defaultIpv4 := hasKey $ipv4Tables $key }}
+  {{- $defaultIpv6 := not $rt.unused }}
   {{- if hasKey $eff.routeTables.defaultRoutes $key }}
-    {{- $defaults = get $eff.routeTables.defaultRoutes $key }}
+    {{- $defaultIpv4 = get $eff.routeTables.defaultRoutes $key }}
+    {{- $defaultIpv6 = $defaultIpv4 }}
   {{- end }}
-  {{- $defaultIpv4 := $defaults }}
-  {{- $defaultIpv6 := $defaults }}
   {{- range $route := $routes }}
     {{- if eq $route.destination "0.0.0.0/0" }}
       {{- $defaultIpv4 = false }}
