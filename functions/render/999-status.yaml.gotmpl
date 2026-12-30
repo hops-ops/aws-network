@@ -128,3 +128,6 @@ status:
       id: {{ $net.transitGatewayAttachment.id }}
       ready: {{ $net.transitGatewayAttachment.ready }}
     {{- end }}
+    {{- if $net.vpcEndpoints }}
+    vpcEndpoints: {{ $net.vpcEndpoints | toJson }}
+    {{- end }}

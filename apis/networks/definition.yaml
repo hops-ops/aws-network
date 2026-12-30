@@ -978,6 +978,111 @@ spec:
                           - REJECT
                           default: ALL
 
+              # VPC Endpoints
+              vpcEndpoints:
+                type: array
+                description: VPC endpoints of the Network.
+                maxItems: 200
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - name
+                items:
+                  type: object
+                  required:
+                  - name
+                  - serviceName
+                  x-kubernetes-validations:
+                  - rule: "self.type == 'Gateway' || !has(self.routeTables)"
+                    message: only a Gateway endpoint has routeTables.
+                  - rule: "self.type != 'Gateway' || !(has(self.subnets) || has(self.securityGroupIds))"
+                    message: a Gateway endpoint has no subnets and no securityGroupIds.
+                  properties:
+                    name:
+                      type: string
+                      description: |
+                        Key of this endpoint; its resource is named
+                        "{network}-endpoint-{name}".
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                    type:
+                      type: string
+                      description: Endpoint type.
+                      enum:
+                      - Gateway
+                      - Interface
+                      - GatewayLoadBalancer
+                      default: Gateway
+                    serviceName:
+                      type: string
+                      description: |
+                        Full service name as AWS reports it (e.g.,
+                        "com.amazonaws.us-east-2.s3").
+                    routeTables:
+                      type: array
+                      description: |
+                        Route tables a Gateway endpoint adds its prefix list
+                        route to, by key as in routeTables.externalNames
+                        ("public", "private-{az}", "{tier}-{key}").
+                      maxItems: 200
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                    subnets:
+                      type: array
+                      description: |
+                        Subnets the endpoint has a network interface in: names of
+                        listed subnets, or "{tier}-{az}" with subnetLayout.
+                      maxItems: 200
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                    securityGroupIds:
+                      type: array
+                      description: |
+                        Security groups of an Interface endpoint. They are
+                        associated after the endpoint is created, and AWS gives a
+                        new endpoint the VPC's default security group: remove that
+                        one yourself if the endpoint should not have it.
+                      maxItems: 50
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                        pattern: "^sg-[0-9a-z]+$"
+                    privateDnsEnabled:
+                      type: boolean
+                      description: |
+                        Whether the service's own DNS name resolves to an
+                        Interface endpoint inside the VPC. Omitted, a new
+                        endpoint has it off.
+                    externalName:
+                      type: string
+                      description: |
+                        VPC endpoint ID to adopt (e.g., vpce-0123456789abcdef0).
+                        When set, Crossplane imports the existing endpoint and its
+                        associations instead of creating new ones.
+                    managementPolicies:
+                      type: array
+                      description: |
+                        Management operations for this endpoint and its
+                        associations. Overrides top-level if set.
+                      items:
+                        type: string
+                        enum:
+                        - "*"
+                        - Create
+                        - Observe
+                        - Update
+                        - Delete
+                        - LateInitialize
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this endpoint's forProvider fields, such
+                        as policy, ipAddressType and dnsOptions. Each key replaces
+                        the template's whole value for that key: tags is the
+                        complete tag set (nothing is stamped; {} for no tags).
+                      x-kubernetes-preserve-unknown-fields: true
+
           status:
             type: object
             description: Observed state of the Network.
@@ -1143,3 +1248,12 @@ spec:
                         type: boolean
                       state:
                         type: string
+                  vpcEndpoints:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        id:
+                          type: string

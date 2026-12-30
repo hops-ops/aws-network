@@ -541,6 +541,8 @@ spec:
   | NAT gateway | `nat.externalNames.{az}` | `nat.forProvider.{az}` |
   | Elastic IP | `nat.eipExternalNames.{az}` | `nat.eipForProvider.{az}` |
   | Transit gateway attachment | `transitGateway.externalName` | `transitGateway.forProvider` |
+  | VPC endpoint | `vpcEndpoints[].externalName` | `vpcEndpoints[].forProvider` |
+  | VPC endpoint association | derived from the endpoint's and the route table's, subnet's or security group's | none (untagged) |
   | Flow log | `flowLogs.externalName`, `additionalFlowLogs[].externalName` | `flowLogs.forProvider`, `additionalFlowLogs[].forProvider` |
   | Planning pool | `ipam.resourcePlanning.{ipv4\|ipv6}.externalName` | `ipam.resourcePlanning.{ipv4\|ipv6}.forProvider` |
   | Planning pool CIDR | `ipam.resourcePlanning.{ipv4\|ipv6}.cidrExternalName` | none |
@@ -557,6 +559,11 @@ spec:
   import states `transitGateway.externalName` and `flowLogs.externalName`.
   The attachment lists every private subnet unless
   `transitGateway.forProvider.subnetIdRefs` names the ones it is in.
+- `vpcEndpoints` lists the VPC's endpoints. Their associations are found by the
+  external names of the endpoint and of the route tables and subnets it names,
+  so give all of them one. An endpoint that an AWS service manages (AWS reports
+  `RequesterManaged`) is that service's, not the Network's. See
+  `examples/networks/import-vpc-endpoints.yaml`.
 - A VPC with more than one flow log states the first in `flowLogs` and the rest
   in `additionalFlowLogs`. A flow log with an aggregation interval of 60 seconds
   states `forProvider.maxAggregationInterval`: the provider's default is 600, and
@@ -787,6 +794,43 @@ Flow logs of the VPC next to `flowLogs`, with the same fields except `enabled`
 | `config.destination`, `config.trafficType`, `config.iamRoleArn` | string | No | As in `spec.flowLogs` |
 | `externalName`, `managementPolicies`, `forProvider` | | No | As in `spec.flowLogs` |
 
+### spec.vpcEndpoints[]
+
+```yaml
+spec:
+  vpcEndpoints:
+    - name: s3
+      serviceName: com.amazonaws.us-east-2.s3
+      routeTables: [public, private-a]
+    - name: ecr-api
+      type: Interface
+      serviceName: com.amazonaws.us-east-2.ecr.api
+      subnets: [private-a]
+      securityGroupIds: [sg-0123456789abcdef0]
+      privateDnsEnabled: true
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | string | required | Key of the endpoint; the resource is `{network}-endpoint-{name}` |
+| `type` | string | Gateway | `Gateway`, `Interface` or `GatewayLoadBalancer` |
+| `serviceName` | string | required | Full service name |
+| `routeTables` | []string | [] | Gateway: route table keys, as in `routeTables.externalNames` |
+| `subnets` | []string | [] | Other types: names of listed subnets, or `{tier}-{az}` with `subnetLayout` |
+| `securityGroupIds` | []string | [] | Interface: security group IDs |
+| `privateDnsEnabled` | boolean | - | Interface: resolve the service's DNS name to the endpoint (a new endpoint has it off when omitted) |
+| `externalName` | string | - | Endpoint ID to import, with its associations |
+| `managementPolicies` | []string | top-level | Management operations for the endpoint and its associations |
+| `forProvider` | object | {} | Pass-through for the endpoint, e.g. `policy`, `ipAddressType`, `tags` (the complete tag set) |
+
+AWS gives a new interface endpoint the VPC's default security group, and the
+groups in `securityGroupIds` are added to it. Remove the default group in AWS if
+the endpoint should not have it.
+
+Use provider-aws-ec2 v2.7.0 or later with `routeTables` or `subnets`. Up to
+v2.6.0 the provider changes the external name of these associations on every
+reconcile, and deletes and recreates them.
+
 ## Status
 
 The Network exposes observed state in `status`:
@@ -853,6 +897,9 @@ status:
     transitGatewayAttachment:
       id: tgw-attach-abc123
       state: available
+    vpcEndpoints:
+      - name: s3
+        id: vpce-abc123
 ```
 
 ## License

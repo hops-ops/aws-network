@@ -329,7 +329,7 @@ _secondaryCidrs = [
     _ranged("secondary-cidrs-id-releases-subnets", [_range("vpc-cidr-assoc-0123")], {}, [
         _mr("Subnet", "first-a", {cidrBlock = "100.64.0.0/24"})
         _mr("Subnet", "last-a", {cidrBlock = "100.64.63.0/24"})
-        _composed({Subnet = 4})
+        _composed({Subnet = 4, VPCIPv4CidrBlockAssociation = 1})
     ])
     # A subnet that exists is never left out, which would delete it: neither a
     # composed one, nor one with an external name.
@@ -338,7 +338,7 @@ _secondaryCidrs = [
     ], {externalName = "subnet-0456"}, [
         _mr("Subnet", "first-a", {cidrBlock = "100.64.0.0/24"})
         _mr("Subnet", "last-a", {cidrBlock = "100.64.63.0/24"})
-        _composed({Subnet = 4})
+        _composed({Subnet = 4, VPCIPv4CidrBlockAssociation = 1})
     ])
     # IPAM: the pool and size are rendered, the CIDR and what is in it observed.
     _test("secondary-cidrs-from-ipam", {
@@ -364,4 +364,88 @@ _secondaryCidrs = [
     ])
 ]
 
-items = _routeTables + _routes + _flowLogs + _secondaryCidrs
+# -----------------------------------------------------------------------------
+# vpcEndpoints[]
+# -----------------------------------------------------------------------------
+_s3 = "com.amazonaws.us-east-2.s3"
+_ecr = "com.amazonaws.us-east-2.ecr.api"
+_twoZones = [
+    {name = "app-a", externalName = "subnet-0a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+    {name = "app-b", externalName = "subnet-0b", availabilityZone = "b", cidr = "10.0.32.0/20"}
+]
+_ready = lambda resources: [any] -> any {
+    [r | {status.conditions = [{type = "Ready", status = "True"}]} for r in resources]
+}
+
+_vpcEndpoints = [
+    _test("vpc-endpoints-observe-only", {
+        managementPolicies = _observe
+        subnets = _twoZones
+        routeTables.externalNames = {"private-a" = "rtb-0a", "private-b" = "rtb-0b"}
+        vpcEndpoints = [
+            {name = "s3", serviceName = _s3, externalName = "vpce-0s3", routeTables = ["private-a", "private-b"], forProvider.tags = {Name = "s3"}}
+            {name = "ecr", type = "Interface", serviceName = _ecr, externalName = "vpce-0ecr", subnets = ["app-a", "app-b"], securityGroupIds = ["sg-0123"], privateDnsEnabled = True, forProvider.ipAddressType = "ipv4"}
+        ]
+    }, [], [
+        _imported("VPCEndpoint", "net-endpoint-s3", "vpce-0s3", {vpcIdRef.name = "net", vpcEndpointType = "Gateway", serviceName = _s3, tags.Name = "s3", "(length(keys(tags)))" = 1} | _absent("privateDnsEnabled"))
+        _imported("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-a", "vpce-0s3/rtb-0a", {vpcEndpointIdRef.name = "net-endpoint-s3", routeTableIdRef.name = "net-private-rt-a"})
+        _imported("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-b", "vpce-0s3/rtb-0b", {vpcEndpointIdRef.name = "net-endpoint-s3", routeTableIdRef.name = "net-private-rt-b"})
+        _imported("VPCEndpoint", "net-endpoint-ecr", "vpce-0ecr", {vpcEndpointType = "Interface", serviceName = _ecr, privateDnsEnabled = True, ipAddressType = "ipv4", tags.Name = "net-endpoint-ecr"})
+        _imported("VPCEndpointSubnetAssociation", "net-endpoint-ecr.app-a", "vpce-0ecr/subnet-0a", {vpcEndpointIdRef.name = "net-endpoint-ecr", subnetIdRef.name = "app-a"})
+        _imported("VPCEndpointSubnetAssociation", "net-endpoint-ecr.app-b", "vpce-0ecr/subnet-0b", {subnetIdRef.name = "app-b"})
+        _imported("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", "vpce-0ecr/sg-0123", {vpcEndpointIdRef.name = "net-endpoint-ecr", securityGroupId = "sg-0123"})
+        _composed({VPCEndpoint = 2, VPCEndpointRouteTableAssociation = 2, VPCEndpointSubnetAssociation = 2, VPCEndpointSecurityGroupAssociation = 1})
+        _network({status.network.vpcEndpoints = [{name = "s3", id = "Pending"}, {name = "ecr", id = "Pending"}]})
+    ])
+    # A new network: no external names, layout subnets by "{tier}-{az}", an
+    # explicit false kept, and the endpoint's policies on its associations.
+    _test("vpc-endpoints-new-layout-network", {
+        subnetLayout.availabilityZones = ["a", "b"]
+        vpcEndpoints = [
+            {name = "s3", serviceName = _s3, routeTables = ["public", "private-b"]}
+            {name = "ecr", type = "Interface", serviceName = _ecr, subnets = ["private-a"], securityGroupIds = ["sg-0123"], privateDnsEnabled = False, managementPolicies = ["Observe", "Create"]}
+        ]
+    }, [], [
+        _mr("VPCEndpointRouteTableAssociation", "net-endpoint-s3.public", {routeTableIdRef.name = "net-public"}) | {spec.managementPolicies = ["*"], "(contains(keys(metadata.annotations), 'crossplane.io/external-name'))" = False}
+        _mr("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-b", {routeTableIdRef.name = "net-private-rt-b"})
+        _mr("VPCEndpoint", "net-endpoint-ecr", {privateDnsEnabled = False}) | {spec.managementPolicies = ["Observe", "Create"]}
+        _mr("VPCEndpointSubnetAssociation", "net-endpoint-ecr.private-a", {subnetIdRef.name = "net-private-a"}) | {spec.managementPolicies = ["Observe", "Create"]}
+        _mr("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", {securityGroupId = "sg-0123"}) | {spec.managementPolicies = ["Observe", "Create"], "(contains(keys(metadata.annotations), 'crossplane.io/external-name'))" = False}
+        _composed({VPCEndpoint = 2, VPCEndpointRouteTableAssociation = 2, VPCEndpointSubnetAssociation = 1, VPCEndpointSecurityGroupAssociation = 1})
+    ])
+    # An association the provider created keeps the name the provider gave it.
+    _test("vpc-endpoints-observed-association-name", {
+        vpcEndpoints = [{name = "ecr", type = "Interface", serviceName = _ecr, externalName = "vpce-0ecr", securityGroupIds = ["sg-0123", "sg-0456"]}]
+    }, [
+        _observed("VPCEndpoint", "net-endpoint-ecr", "vpc-endpoint-ecr", "vpce-0ecr", {})
+        _observed("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", "vpc-endpoint-ecr.sg.sg-0123", "a-vpce-0ecr789", {}) | {metadata: {annotations: {"crossplane.io/external-name" = "a-vpce-0ecr789"}}}
+    ], [
+        {apiVersion = _ec2, kind = "VPCEndpointSecurityGroupAssociation", metadata = {name = "net-endpoint-ecr.sg-0123", annotations = {"crossplane.io/external-name" = "a-vpce-0ecr789"}}}
+        {apiVersion = _ec2, kind = "VPCEndpointSecurityGroupAssociation", metadata = {name = "net-endpoint-ecr.sg-0456", annotations = {"crossplane.io/external-name" = "vpce-0ecr/sg-0456"}}}
+        _network({status.network.vpcEndpoints = [{name = "ecr", id = "vpce-0ecr"}]})
+    ])
+    # Deletion order: association, then its table or subnet; endpoint, then VPC.
+    _test("vpc-endpoints-usages", {
+        subnets = _twoZones
+        vpcEndpoints = [
+            {name = "s3", serviceName = _s3, routeTables = ["private-a"]}
+            {name = "ecr", type = "Interface", serviceName = _ecr, subnets = ["app-b"], securityGroupIds = ["sg-0123"]}
+        ]
+    }, _ready([
+        _observed("VPC", "net", "vpc", "vpc-0123", {})
+        _observed("RouteTable", "net-private-rt-a", "rt-private-a", "rtb-0a", {})
+        _observed("Subnet", "app-b", "subnet-app-b", "subnet-0b", {})
+        _observed("VPCEndpoint", "net-endpoint-s3", "vpc-endpoint-s3", "vpce-0s3", {})
+        _observed("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-a", "vpc-endpoint-s3.rt.private-a", "a-1", {})
+        _observed("VPCEndpointSubnetAssociation", "net-endpoint-ecr.app-b", "vpc-endpoint-ecr.subnet.app-b", "a-2", {})
+        _observed("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", "vpc-endpoint-ecr.sg.sg-0123", "a-3", {})
+    ]), [
+        {apiVersion = "protection.crossplane.io/v1beta1", kind = "Usage", metadata.name = "net-delete-vpc-endpoint-s3-before-vpc", spec = {of.kind = "VPC", by = {kind = "VPCEndpoint", resourceRef.name = "net-endpoint-s3"}}}
+        {apiVersion = "protection.crossplane.io/v1beta1", kind = "Usage", metadata.name = "net-delete-vpc-endpoint-s3.rt.private-a-before-rt-private-a", spec = {of = {kind = "RouteTable", resourceRef.name = "net-private-rt-a"}, by = {kind = "VPCEndpointRouteTableAssociation", resourceRef.name = "net-endpoint-s3.private-a"}}}
+        {apiVersion = "protection.crossplane.io/v1beta1", kind = "Usage", metadata.name = "net-delete-vpc-endpoint-ecr.subnet.app-b-before-subnet-app-b", spec = {of = {kind = "Subnet", resourceRef.name = "app-b"}, by = {kind = "VPCEndpointSubnetAssociation", resourceRef.name = "net-endpoint-ecr.app-b"}}}
+        # Those three, the route table and the subnet before the VPC.
+        _composed({Usage = 5})
+    ])
+]
+
+items = _routeTables + _routes + _flowLogs + _secondaryCidrs + _vpcEndpoints

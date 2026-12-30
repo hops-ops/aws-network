@@ -220,6 +220,20 @@
   )
 }}
 
+# VPC endpoints
+{{- $vpcEndpoints := list }}
+{{- range $endpointSpec := $spec.vpcEndpoints | default list }}
+  {{- $vpcEndpoints = append $vpcEndpoints (merge (dict
+    "type" ($endpointSpec.type | default "Gateway")
+    "externalName" ($endpointSpec.externalName | default "")
+    "managementPolicies" ($endpointSpec.managementPolicies | default $managementPolicies)
+    "forProvider" ($endpointSpec.forProvider | default dict)
+    "routeTables" ($endpointSpec.routeTables | default list)
+    "subnets" ($endpointSpec.subnets | default list)
+    "securityGroupIds" ($endpointSpec.securityGroupIds | default list)
+  ) $endpointSpec) }}
+{{- end }}
+
 # ==============================================================================
 # Initialize $state namespace
 # ==============================================================================
@@ -244,6 +258,7 @@
       "nat" $nat
       "flowLogs" $flowLogs
       "transitGateway" $transitGateway
+      "vpcEndpoints" $vpcEndpoints
     )
   )
   "observed" (dict)

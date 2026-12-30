@@ -1,0 +1,119 @@
+# code: language=yaml
+#
+# VPC Endpoints (Step 9)
+# Creates gateway, interface and gateway load balancer endpoints with their
+# route table, subnet and security group associations
+# Depends on: $state.network.vpcEndpoints
+#
+# External names (provider-upjet-aws v2.11.0 config/externalname.go):
+# - VPCEndpoint (:1388): the ID AWS assigns (vpce-...)
+# - route table and subnet association (:1398, :1400):
+#   <endpoint ID>/<route table or subnet ID>, computed from their fields
+# - security group association (:1402): the annotation as it is. Without one the
+#   provider looks for nothing, so an import depends on it. It is read by its
+#   endpoint and group.
+
+{{- range $endpoint := $state.network.vpcEndpoints }}
+---
+apiVersion: ec2.aws.m.upbound.io/v1beta1
+kind: VPCEndpoint
+metadata:
+  name: {{ $endpoint.name | quote }}
+  annotations:
+    {{ setResourceNameAnnotation $endpoint.resourceName }}
+    {{- if $endpoint.externalName }}
+    crossplane.io/external-name: {{ $endpoint.externalName | quote }}
+    {{- end }}
+  labels: {{ $state.network.labels | toJson }}
+spec:
+  managementPolicies: {{ $endpoint.managementPolicies | toJson }}
+  forProvider:
+    region: {{ $state.network.region }}
+    vpcIdRef:
+      name: {{ $state.network.name | quote }}
+    vpcEndpointType: {{ $endpoint.type }}
+    serviceName: {{ $endpoint.serviceName }}
+    {{- if hasKey $endpoint "privateDnsEnabled" }}
+    privateDnsEnabled: {{ $endpoint.privateDnsEnabled }}
+    {{- end }}
+    tags:
+      Name: {{ $endpoint.name | quote }}
+      {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $endpoint.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
+  providerConfigRef:
+    name: {{ $state.network.providerConfig.name | quote }}
+    kind: {{ $state.network.providerConfig.kind }}
+
+# Usage: Delete VPC endpoint before VPC
+{{- if and $state.observed.vpc.ready $endpoint.ready }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.network.name }}-delete-{{ $endpoint.resourceName }}-before-vpc
+  annotations:
+    {{ setResourceNameAnnotation (printf "delete-%s-before-vpc" $endpoint.resourceName) }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: VPC
+    resourceRef:
+      name: {{ $state.network.name | quote }}
+  by:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: VPCEndpoint
+    resourceRef:
+      name: {{ $endpoint.name | quote }}
+{{- end }}
+
+{{- range $association := $endpoint.associations }}
+---
+apiVersion: ec2.aws.m.upbound.io/v1beta1
+kind: {{ $association.kind }}
+metadata:
+  name: {{ $association.name | quote }}
+  annotations:
+    {{ setResourceNameAnnotation $association.resourceName }}
+    {{- if $association.externalName }}
+    crossplane.io/external-name: {{ $association.externalName | quote }}
+    {{- end }}
+  labels: {{ $state.network.labels | toJson }}
+spec:
+  managementPolicies: {{ $endpoint.managementPolicies | toJson }}
+  forProvider:
+    region: {{ $state.network.region }}
+    vpcEndpointIdRef:
+      name: {{ $endpoint.name | quote }}
+    {{ toYaml $association.fields | nindent 4 }}
+  providerConfigRef:
+    name: {{ $state.network.providerConfig.name | quote }}
+    kind: {{ $state.network.providerConfig.kind }}
+
+# Usage: Delete the association before its route table or subnet
+{{- $associationObs := get $state.observed.vpcEndpoints $association.resourceName | default dict }}
+{{- if and $association.parentReady $associationObs.ready }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.network.name }}-delete-{{ $association.resourceName }}-before-{{ $association.parent.resourceName }}
+  annotations:
+    {{ setResourceNameAnnotation (printf "delete-%s-before-%s" $association.resourceName $association.parent.resourceName) }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: {{ $association.parent.kind }}
+    resourceRef:
+      name: {{ $association.parent.name | quote }}
+  by:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: {{ $association.kind }}
+    resourceRef:
+      name: {{ $association.name | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,6 +1,7 @@
 # code: language=yaml
 #
-# Set $state.network routing slices (igw, eigw, nat, routeTables, flowLogs, tgw)
+# Set $state.network routing slices (igw, eigw, nat, routeTables, flowLogs, tgw,
+# vpcEndpoints)
 # Depends on: 007-state-network-subnets.yaml.gotmpl ($state.network.subnets)
 #
 
@@ -235,3 +236,88 @@
 }}
 {{- $state = set $state "network" (merge $state.network (dict "tgw" $tgw)) }}
 
+# ==============================================================================
+# VPC Endpoints Configuration
+# ==============================================================================
+# The provider keeps an endpoint's route tables, subnets and security groups
+# out of the VPCEndpoint: each is an association resource of its own.
+{{- $subnetsByKey := dict }}
+{{- range $subnet := concat $state.network.subnets.public $state.network.subnets.private }}
+  {{- $_ := set $subnetsByKey (trimPrefix "subnet-" $subnet.resourceName) $subnet }}
+{{- end }}
+
+{{- $vpcEndpoints := list }}
+{{- range $endpoint := $eff.vpcEndpoints }}
+  {{- $endpointName := printf "%s-endpoint-%s" $state.network.name $endpoint.name }}
+  {{- $endpointResourceName := printf "vpc-endpoint-%s" $endpoint.name }}
+
+  # An unknown key would drop the association without a word. There is nothing
+  # to compare with until there are subnets (IPAM allocation pending).
+  {{- $associations := list }}
+  {{- range $key := $endpoint.routeTables }}
+    {{- if hasKey $routeTablesByKey $key }}
+      {{- $rt := get $routeTablesByKey $key }}
+      {{- $associations = append $associations (dict
+        "kind" "VPCEndpointRouteTableAssociation"
+        "key" (printf "rt.%s" $key)
+        "childKey" $key
+        "fields" (dict "routeTableIdRef" (dict "name" $rt.name))
+        "childExternalName" (get $eff.routeTables.externalNames $key | default "")
+        "parent" (dict "kind" "RouteTable" "name" $rt.name "resourceName" $rt.resourceName)
+        "parentReady" (get $state.observed.rt $rt.resourceName | default dict).ready
+      ) }}
+    {{- else if $routeTablesRender }}
+      {{- fail (printf "vpcEndpoints[%s].routeTables: %q is not a route table of this Network (it has %s)" $endpoint.name $key (keys $routeTablesByKey | sortAlpha | join ", ")) }}
+    {{- end }}
+  {{- end }}
+  {{- range $key := $endpoint.subnets }}
+    {{- if hasKey $subnetsByKey $key }}
+      {{- $subnet := get $subnetsByKey $key }}
+      {{- $associations = append $associations (dict
+        "kind" "VPCEndpointSubnetAssociation"
+        "key" (printf "subnet.%s" $key)
+        "childKey" $key
+        "fields" (dict "subnetIdRef" (dict "name" $subnet.name))
+        "childExternalName" $subnet.externalName
+        "parent" (dict "kind" "Subnet" "name" $subnet.name "resourceName" $subnet.resourceName)
+        "parentReady" (get $state.observed.subnets $subnet.resourceName | default dict).ready
+      ) }}
+    {{- else if $state.network.subnets.render }}
+      {{- fail (printf "vpcEndpoints[%s].subnets: %q is not a subnet of this Network (it has %s)" $endpoint.name $key (keys $subnetsByKey | sortAlpha | join ", ")) }}
+    {{- end }}
+  {{- end }}
+  {{- range $id := $endpoint.securityGroupIds }}
+    {{- $associations = append $associations (dict
+      "kind" "VPCEndpointSecurityGroupAssociation"
+      "key" (printf "sg.%s" $id)
+      "childKey" $id
+      "fields" (dict "securityGroupId" $id)
+      "childExternalName" $id
+    ) }}
+  {{- end }}
+
+  # An association's external name is <endpoint ID>/<associated ID>. One that
+  # is observed keeps the name it has: the provider names a security group
+  # association it created itself differently, and would change it back.
+  {{- range $association := $associations }}
+    {{- $resourceName := printf "%s.%s" $endpointResourceName $association.key }}
+    {{- $externalName := "" }}
+    {{- if and $endpoint.externalName $association.childExternalName }}
+      {{- $externalName = (get $state.observed.vpcEndpoints $resourceName | default dict).externalName | default (printf "%s/%s" $endpoint.externalName $association.childExternalName) }}
+    {{- end }}
+    {{- $_ := set $association "name" (printf "%s.%s" $endpointName $association.childKey) }}
+    {{- $_ := set $association "resourceName" $resourceName }}
+    {{- $_ := set $association "externalName" $externalName }}
+  {{- end }}
+
+  {{- $endpointObs := get $state.observed.vpcEndpoints $endpointResourceName | default dict }}
+  {{- $vpcEndpoints = append $vpcEndpoints (merge (dict
+    "key" $endpoint.name
+    "name" $endpointName
+    "resourceName" $endpointResourceName
+    "associations" $associations
+    "id" ($endpointObs.id | default "")
+    "ready" ($endpointObs.ready | default false)
+  ) $endpoint) }}
+{{- end }}
+{{- $state = set $state "network" (merge $state.network (dict "vpcEndpoints" $vpcEndpoints)) }}

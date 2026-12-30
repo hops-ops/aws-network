@@ -160,6 +160,12 @@
   }}
 {{- end }}
 
+# Build VPC endpoints status
+{{- $vpcEndpointsStatus := list }}
+{{- range $endpoint := $net.vpcEndpoints }}
+  {{- $vpcEndpointsStatus = append $vpcEndpointsStatus (dict "name" $endpoint.key "id" ($endpoint.id | default "Pending")) }}
+{{- end }}
+
 # Assemble network status
 {{- $networkStatus := dict
   "name" $net.name
@@ -188,6 +194,10 @@
 
 {{- if and $net.tgw.enabled $net.tgw.id }}
   {{- $networkStatus = set $networkStatus "transitGatewayAttachment" $tgwStatus }}
+{{- end }}
+
+{{- if $vpcEndpointsStatus }}
+  {{- $networkStatus = set $networkStatus "vpcEndpoints" $vpcEndpointsStatus }}
 {{- end }}
 
 # ==============================================================================

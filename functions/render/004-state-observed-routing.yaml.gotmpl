@@ -44,3 +44,25 @@
   "vpcId" ($tgwAtProvider.vpcId | default "")
 ))) }}
 
+# ==============================================================================
+# VPC Endpoint Observations
+# Build a map of observations by scanning for vpc-endpoint-* resources: the
+# endpoints and their associations
+# ==============================================================================
+{{- $vpcEndpoints := dict }}
+
+{{- range $name, $entry := $raw }}
+  {{- if hasPrefix "vpc-endpoint-" $name }}
+    {{- $endpointResource := $entry.resource | default dict }}
+    {{- $endpointStatus := $endpointResource.status | default dict }}
+    {{- $endpointAtProvider := $endpointStatus.atProvider | default dict }}
+    {{- $endpointAnnotations := ($endpointResource.metadata | default dict).annotations | default dict }}
+    {{- $_ := set $vpcEndpoints $name (dict
+      "ready" (get $readiness $name | default false)
+      "id" ($endpointAtProvider.id | default "")
+      "externalName" (get $endpointAnnotations "crossplane.io/external-name" | default "")
+    ) }}
+  {{- end }}
+{{- end }}
+
+{{- $state = set $state "observed" (merge $state.observed (dict "vpcEndpoints" $vpcEndpoints)) }}
