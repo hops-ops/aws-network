@@ -825,13 +825,18 @@ spec:
                         enum:
                         - cloudwatch
                         - s3
+                        - kinesis-data-firehose
                         default: cloudwatch
                       logDestinationArn:
                         type: string
-                        description: ARN of CloudWatch Logs group or S3 bucket.
+                        description: |
+                          ARN of CloudWatch Logs group, S3 bucket or Firehose
+                          delivery stream. No flow log is rendered without it.
                       iamRoleArn:
                         type: string
-                        description: IAM role ARN for CloudWatch delivery.
+                        description: |
+                          IAM role ARN for CloudWatch or cross-account Firehose
+                          delivery. Not used with s3.
                       trafficType:
                         type: string
                         description: Traffic type to capture.
@@ -840,6 +845,88 @@ spec:
                         - ACCEPT
                         - REJECT
                         default: ALL
+
+              # Additional Flow Logs
+              additionalFlowLogs:
+                type: array
+                description: |
+                  Flow logs of the VPC next to flowLogs, e.g. a second destination
+                  or traffic type. Each item is one flow log: there is no enabled.
+                maxItems: 50
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - name
+                items:
+                  type: object
+                  required:
+                  - name
+                  - config
+                  properties:
+                    name:
+                      type: string
+                      description: |
+                        Key of this flow log; its resource is named
+                        "{network}-flow-log-{name}".
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                    externalName:
+                      type: string
+                      description: |
+                        Flow log ID to adopt (e.g., fl-0123456789abcdef0).
+                        When set, Crossplane imports the existing flow log instead of creating a new one.
+                    managementPolicies:
+                      type: array
+                      description: Management operations for this flow log. Overrides top-level if set.
+                      items:
+                        type: string
+                        enum:
+                        - "*"
+                        - Create
+                        - Observe
+                        - Update
+                        - Delete
+                        - LateInitialize
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this flow log's forProvider fields, such
+                        as maxAggregationInterval (600 when omitted) and
+                        logFormat. Each key replaces the template's whole value
+                        for that key: tags is the complete tag set (nothing is
+                        stamped; {} for no tags).
+                      x-kubernetes-preserve-unknown-fields: true
+                    config:
+                      type: object
+                      required:
+                      - logDestinationArn
+                      properties:
+                        destination:
+                          type: string
+                          description: Log destination type.
+                          enum:
+                          - cloudwatch
+                          - s3
+                          - kinesis-data-firehose
+                          default: cloudwatch
+                        logDestinationArn:
+                          type: string
+                          description: |
+                            ARN of CloudWatch Logs group, S3 bucket or
+                            Firehose delivery stream.
+                          minLength: 1
+                        iamRoleArn:
+                          type: string
+                          description: |
+                            IAM role ARN for CloudWatch or cross-account
+                            Firehose delivery. Not used with s3.
+                        trafficType:
+                          type: string
+                          description: Traffic type to capture.
+                          enum:
+                          - ALL
+                          - ACCEPT
+                          - REJECT
+                          default: ALL
 
           status:
             type: object

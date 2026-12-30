@@ -185,21 +185,25 @@
   "managementPolicies" ($natSpec.managementPolicies | default $managementPolicies)
 }}
 
-# Flow logs configuration
-{{- $flowLogsSpec := $spec.flowLogs | default dict }}
-{{- $flowLogsConfigSpec := $flowLogsSpec.config | default dict }}
-{{- $flowLogs := dict
-  "enabled" ($flowLogsSpec.enabled | default false)
-  "externalName" ($flowLogsSpec.externalName | default "")
-  "managementPolicies" ($flowLogsSpec.managementPolicies | default $managementPolicies)
-  "forProvider" ($flowLogsSpec.forProvider | default dict)
-  "config" (dict
-    "destination" ($flowLogsConfigSpec.destination | default "cloudwatch")
-    "logDestinationArn" ($flowLogsConfigSpec.logDestinationArn | default "")
-    "iamRoleArn" ($flowLogsConfigSpec.iamRoleArn | default "")
-    "trafficType" ($flowLogsConfigSpec.trafficType | default "ALL")
-  )
-}}
+# Flow logs configuration: flowLogs first, then additionalFlowLogs. An
+# additional flow log is wanted because it is listed; it has no enabled.
+{{- $flowLogs := list }}
+{{- range $i, $flowLogSpec := concat (list ($spec.flowLogs | default dict)) ($spec.additionalFlowLogs | default list) }}
+  {{- $flowLogConfigSpec := $flowLogSpec.config | default dict }}
+  {{- $flowLogs = append $flowLogs (dict
+    "enabled" (or (gt $i 0) ($flowLogSpec.enabled | default false))
+    "name" ($flowLogSpec.name | default "")
+    "externalName" ($flowLogSpec.externalName | default "")
+    "managementPolicies" ($flowLogSpec.managementPolicies | default $managementPolicies)
+    "forProvider" ($flowLogSpec.forProvider | default dict)
+    "config" (dict
+      "destination" ($flowLogConfigSpec.destination | default "cloudwatch")
+      "logDestinationArn" ($flowLogConfigSpec.logDestinationArn | default "")
+      "iamRoleArn" ($flowLogConfigSpec.iamRoleArn | default "")
+      "trafficType" ($flowLogConfigSpec.trafficType | default "ALL")
+    )
+  ) }}
+{{- end }}
 
 # Transit gateway configuration
 {{- $tgwSpec := $spec.transitGateway | default dict }}

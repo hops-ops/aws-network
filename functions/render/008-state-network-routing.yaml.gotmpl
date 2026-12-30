@@ -208,18 +208,16 @@
 # ==============================================================================
 # Flow Logs Configuration
 # ==============================================================================
-{{- $flowLogsRender := and $eff.flowLogs.enabled (ne $eff.flowLogs.config.logDestinationArn "") }}
-{{- $flowLogs := dict
-  "render" $flowLogsRender
-  "enabled" $eff.flowLogs.enabled
-  "destination" $eff.flowLogs.config.destination
-  "destinationArn" $eff.flowLogs.config.logDestinationArn
-  "iamRoleArn" $eff.flowLogs.config.iamRoleArn
-  "trafficType" $eff.flowLogs.config.trafficType
-  "externalName" $eff.flowLogs.externalName
-  "managementPolicies" $eff.flowLogs.managementPolicies
-  "forProvider" $eff.flowLogs.forProvider
-}}
+{{- $flowLogs := list }}
+{{- range $flowLog := $eff.flowLogs }}
+  {{- if and $flowLog.enabled (ne $flowLog.config.logDestinationArn "") }}
+    {{- $resourceName := "flow-log" }}
+    {{- if $flowLog.name }}
+      {{- $resourceName = printf "flow-log-%s" $flowLog.name }}
+    {{- end }}
+    {{- $flowLogs = append $flowLogs (merge (dict "resourceName" $resourceName) $flowLog) }}
+  {{- end }}
+{{- end }}
 {{- $state = set $state "network" (merge $state.network (dict "flowLogs" $flowLogs)) }}
 
 # ==============================================================================

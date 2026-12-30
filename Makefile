@@ -23,6 +23,7 @@ EXAMPLES := \
     examples/networks/import-observe-only.yaml:: \
     examples/networks/import-route-table-keys.yaml:: \
     examples/networks/import-routes.yaml:: \
+    examples/networks/import-flow-logs.yaml:: \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/1 \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/2 \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/3 \

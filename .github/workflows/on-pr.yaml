@@ -42,6 +42,7 @@ jobs:
           { "example": "examples/networks/import-observe-only.yaml" },
           { "example": "examples/networks/import-route-table-keys.yaml" },
           { "example": "examples/networks/import-routes.yaml" },
+          { "example": "examples/networks/import-flow-logs.yaml" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/1" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/2" },
           { "example": "examples/networks/with-ipam.yaml", "observed_resources": "examples/test/mocks/observed-resources/with-ipam/steps/3" },

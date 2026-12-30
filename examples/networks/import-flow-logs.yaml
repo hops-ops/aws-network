@@ -1,0 +1,68 @@
+# Observe-Only Import: Several Flow Logs
+# ======================================
+# flowLogs states the first flow log of the VPC, additionalFlowLogs the others.
+# Everything but the tags of a flow log is fixed when it is created, so state
+# what differs from the defaults (an aggregation interval of 600 seconds).
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-flow-logs
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.50.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-flow-logs-private-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.50.0.0/20"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+
+  routeTables:
+    externalNames:
+      private-a: "rtb-0aaaaaaaaaaaaaaa0"
+    associationExternalNames:
+      import-flow-logs-private-a: "rtbassoc-0aaaa11111111111a"
+    forProvider:
+      private-a:
+        tags: {}
+
+  flowLogs:
+    enabled: true
+    externalName: "fl-0123456789abcdef0"
+    config:
+      destination: s3
+      logDestinationArn: "arn:aws:s3:::example-vpc-flow-logs"
+    forProvider:
+      tags: {}
+
+  additionalFlowLogs:
+  - name: rejected
+    externalName: "fl-0123456789abcdef1"
+    config:
+      destination: cloudwatch
+      logDestinationArn: "arn:aws:logs:us-east-2:123456789012:log-group:rejected-traffic"
+      iamRoleArn: "arn:aws:iam::123456789012:role/example-flow-logs"
+      trafficType: REJECT
+    forProvider:
+      maxAggregationInterval: 60
+      tags:
+        Name: rejected
+  - name: stream
+    externalName: "fl-0123456789abcdef2"
+    config:
+      destination: kinesis-data-firehose
+      logDestinationArn: "arn:aws:firehose:us-east-2:123456789012:deliverystream/example-flow-logs"
+    forProvider:
+      tags: {}

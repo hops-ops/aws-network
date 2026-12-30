@@ -246,4 +246,43 @@ _routes = [
     ])
 ]
 
-items = _routeTables + _routes
+# -----------------------------------------------------------------------------
+# additionalFlowLogs[] and the Firehose destination
+# -----------------------------------------------------------------------------
+_role = "arn:aws:iam::123456789012:role/flow"
+_bucket = "arn:aws:s3:::flow"
+_group = "arn:aws:logs:us-east-2:123456789012:log-group:flow"
+_stream = "arn:aws:firehose:us-east-2:123456789012:deliverystream/flow"
+
+_flowLogs = [
+    _test("flow-logs-observe-only", {
+        managementPolicies = _observe
+        flowLogs = {enabled = True, externalName = "fl-0first", config = {destination = "s3", logDestinationArn = _bucket}}
+        additionalFlowLogs = [
+            {name = "rejected", externalName = "fl-0rejected", config = {logDestinationArn = _group, iamRoleArn = _role, trafficType = "REJECT"}, forProvider = {maxAggregationInterval = 60, tags = {}}}
+            {name = "stream", externalName = "fl-0stream", config = {destination = "kinesis-data-firehose", logDestinationArn = _stream}}
+        ]
+    }, [], [
+        _imported("FlowLog", "net-flow-log", "fl-0first", {logDestinationType = "s3", logDestination = _bucket, trafficType = "ALL"})
+        _imported("FlowLog", "net-flow-log-rejected", "fl-0rejected", {vpcIdRef.name = "net", logDestinationType = "cloud-watch-logs", logDestination = _group, iamRoleArn = _role, trafficType = "REJECT", maxAggregationInterval = 60, "(length(keys(tags)))" = 0})
+        _imported("FlowLog", "net-flow-log-stream", "fl-0stream", {logDestinationType = "kinesis-data-firehose", logDestination = _stream, trafficType = "ALL", tags.Name = "net-flow-log-stream"} | _absent("iamRoleArn"))
+        _composed({FlowLog = 3})
+    ])
+    # An additional flow log needs no first one, and has its own policies.
+    _test("flow-logs-additional-only", {
+        additionalFlowLogs = [{name = "audit", managementPolicies = _observe, config.logDestinationArn = _group}]
+    }, [], [
+        _mr("FlowLog", "net-flow-log-audit", {logDestinationType = "cloud-watch-logs"}) | {spec.managementPolicies = _observe}
+        _composed({FlowLog = 1})
+    ])
+    # Cross-account Firehose delivery uses a role, S3 delivery never does.
+    _test("flow-logs-firehose-with-role", {
+        flowLogs = {enabled = True, config = {destination = "kinesis-data-firehose", logDestinationArn = _stream, iamRoleArn = _role}}
+        additionalFlowLogs = [{name = "bucket", config = {destination = "s3", logDestinationArn = _bucket, iamRoleArn = _role}}]
+    }, [], [
+        _mr("FlowLog", "net-flow-log", {logDestinationType = "kinesis-data-firehose", logDestination = _stream, iamRoleArn = _role})
+        _mr("FlowLog", "net-flow-log-bucket", {logDestinationType = "s3", logDestination = _bucket} | _absent("iamRoleArn"))
+    ])
+]
+
+items = _routeTables + _routes + _flowLogs

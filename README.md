@@ -540,7 +540,7 @@ spec:
   | NAT gateway | `nat.externalNames.{az}` | `nat.forProvider.{az}` |
   | Elastic IP | `nat.eipExternalNames.{az}` | `nat.eipForProvider.{az}` |
   | Transit gateway attachment | `transitGateway.externalName` | `transitGateway.forProvider` |
-  | Flow log | `flowLogs.externalName` | `flowLogs.forProvider` |
+  | Flow log | `flowLogs.externalName`, `additionalFlowLogs[].externalName` | `flowLogs.forProvider`, `additionalFlowLogs[].forProvider` |
   | Planning pool | `ipam.resourcePlanning.{ipv4\|ipv6}.externalName` | `ipam.resourcePlanning.{ipv4\|ipv6}.forProvider` |
   | Planning pool CIDR | `ipam.resourcePlanning.{ipv4\|ipv6}.cidrExternalName` | none |
   | Route | `routeTables.routes.{table key}[].externalName` (`{route table ID}_{destination}`, optional) | `routeTables.routes.{table key}[].forProvider` |
@@ -552,6 +552,11 @@ spec:
   import states `transitGateway.externalName` and `flowLogs.externalName`.
   The attachment lists every private subnet unless
   `transitGateway.forProvider.subnetIdRefs` names the ones it is in.
+- A VPC with more than one flow log states the first in `flowLogs` and the rest
+  in `additionalFlowLogs`. A flow log with an aggregation interval of 60 seconds
+  states `forProvider.maxAggregationInterval`: the provider's default is 600, and
+  every field of a flow log but its tags is fixed at creation. See
+  `examples/networks/import-flow-logs.yaml`.
 - A Network renders the default routes (public to the internet gateway, private
   to the NAT and egress-only gateways). State every other static route in
   `routeTables.routes.{table key}`; a stated `0.0.0.0/0` or `::/0` replaces that
@@ -729,13 +734,25 @@ one provider poll interval.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | boolean | false | Enable VPC Flow Logs |
-| `config.destination` | string | cloudwatch | `cloudwatch` or `s3` |
-| `config.logDestinationArn` | string | - | Destination ARN |
+| `config.destination` | string | cloudwatch | `cloudwatch`, `s3` or `kinesis-data-firehose` |
+| `config.logDestinationArn` | string | - | Destination ARN; no flow log is rendered without it |
 | `config.trafficType` | string | ALL | `ALL`, `ACCEPT`, `REJECT` |
-| `config.iamRoleArn` | string | - | IAM role for CloudWatch |
+| `config.iamRoleArn` | string | - | IAM role for CloudWatch or cross-account Firehose delivery |
 | `externalName` | string | - | Flow log ID to import |
 | `managementPolicies` | []string | top-level | Management operations for the flow log |
 | `forProvider` | object | {} | Pass-through for flow log forProvider fields (`tags` is the complete tag set) |
+
+### spec.additionalFlowLogs[]
+
+Flow logs of the VPC next to `flowLogs`, with the same fields except `enabled`
+(an item is a flow log) and with a `name`:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | Yes | Key of the flow log; the resource is `{network}-flow-log-{name}` |
+| `config.logDestinationArn` | string | Yes | Destination ARN |
+| `config.destination`, `config.trafficType`, `config.iamRoleArn` | string | No | As in `spec.flowLogs` |
+| `externalName`, `managementPolicies`, `forProvider` | | No | As in `spec.flowLogs` |
 
 ## Status
 
