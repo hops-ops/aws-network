@@ -44,6 +44,18 @@
   {{- $cidrStatus = set $cidrStatus "ipv6AmazonProvided" ($obs.vpc.ipv6Cidr | default "Pending") }}
 {{- end }}
 
+{{- $secondaryCidrsStatus := list }}
+{{- range $secondary := $net.vpc.secondaryCidrs }}
+  {{- $secondaryCidrsStatus = append $secondaryCidrsStatus (dict
+    "name" $secondary.key
+    "id" ($secondary.id | default "Pending")
+    "cidr" ($secondary.cidr | default "Pending")
+  ) }}
+{{- end }}
+{{- if $secondaryCidrsStatus }}
+  {{- $cidrStatus = set $cidrStatus "ipv4Secondary" $secondaryCidrsStatus }}
+{{- end }}
+
 # Build availability zones list
 {{- $availabilityZonesStatus := list }}
 {{- range $az := $net.subnets.availabilityZones }}

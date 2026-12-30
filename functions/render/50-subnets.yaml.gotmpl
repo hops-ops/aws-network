@@ -11,7 +11,7 @@
 # Public Subnets
 # ==============================================================================
 {{- range $subnet := $state.network.subnets.public }}
-{{- if or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "") }}
+{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "")) }}
 {{- $subnetExternalName := $subnet.externalName | default "" }}
 {{- $subnetMgmtPolicies := $subnet.managementPolicies | default $state.network.managementPolicies }}
 ---
@@ -131,7 +131,7 @@ spec:
 # Private Subnets
 # ==============================================================================
 {{- range $subnet := $state.network.subnets.private }}
-{{- if or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "") }}
+{{- if and (not $subnet.waiting) (or (ne $subnet.cidr "") (ne ($subnet.ipv4IpamPoolId | default "") "")) }}
 {{- $subnetExternalName := $subnet.externalName | default "" }}
 {{- $subnetMgmtPolicies := $subnet.managementPolicies | default $state.network.managementPolicies }}
 ---
@@ -238,6 +238,34 @@ spec:
     kind: VPCIpamPool
     resourceRef:
       name: {{ $state.network.name }}-ipv6-planning
+  by:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: Subnet
+    resourceRef:
+      name: {{ $subnet.name | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+# Usages: Delete subnet before the secondary IPv4 range it is in
+{{- range $subnet := concat $state.network.subnets.public $state.network.subnets.private }}
+{{- $subnetObs := get $state.observed.subnets $subnet.resourceName | default dict }}
+{{- if and $subnet.secondaryCidr $subnetObs.ready }}
+{{- if $subnet.secondaryCidr.ready }}
+---
+apiVersion: protection.crossplane.io/v1beta1
+kind: Usage
+metadata:
+  name: {{ $state.network.name }}-delete-{{ $subnet.resourceName }}-before-{{ $subnet.secondaryCidr.resourceName }}
+  annotations:
+    {{ setResourceNameAnnotation (printf "delete-%s-before-%s" $subnet.resourceName $subnet.secondaryCidr.resourceName) }}
+spec:
+  replayDeletion: true
+  of:
+    apiVersion: ec2.aws.m.upbound.io/v1beta1
+    kind: VPCIPv4CidrBlockAssociation
+    resourceRef:
+      name: {{ $subnet.secondaryCidr.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: Subnet

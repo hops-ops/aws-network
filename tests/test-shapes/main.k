@@ -285,4 +285,83 @@ _flowLogs = [
     ])
 ]
 
-items = _routeTables + _routes + _flowLogs
+# -----------------------------------------------------------------------------
+# vpc.secondaryCidrs[]
+# -----------------------------------------------------------------------------
+_network = lambda extra: any -> any {
+    {apiVersion = "aws.hops.ops.com.ai/v1alpha1", kind = "Network", metadata.name = "net"} | extra
+}
+# One subnet in the primary range and three in 100.64.0.0/18: its first and last
+# /24, and one just past its end.
+_ranged = lambda name: str, observed: [any], subnetExtra: any, assertions: [any] -> any {
+    _test(name, {
+        vpc = {cidr = "10.0.0.0/16", secondaryCidrs = [{name = "pods", cidr = "100.64.0.0/18"}]}
+        subnets = [
+            {name = "nodes-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+            {name = "first-a", availabilityZone = "a", cidr = "100.64.0.0/24"}
+            {name = "last-a", availabilityZone = "a", cidr = "100.64.63.0/24"} | subnetExtra
+            {name = "past-a", availabilityZone = "a", cidr = "100.64.64.0/24"}
+        ]
+    }, observed, assertions)
+}
+# "id" is empty until AWS has associated the range.
+_range = lambda id: str -> any {
+    _observed("VPCIPv4CidrBlockAssociation", "net-cidr-pods", "vpc-cidr-pods", id, {})
+}
+
+_secondaryCidrs = [
+    _test("secondary-cidrs-observe-only", {
+        managementPolicies = _observe
+        vpc = {cidr = "10.0.0.0/16", secondaryCidrs = [{name = "pods", cidr = "100.64.0.0/16", externalName = "vpc-cidr-assoc-0123"}]}
+        subnets = [{name = "pods-a", externalName = "subnet-0123", availabilityZone = "a", cidr = "100.64.0.0/18"}]
+    }, [], [
+        _imported("VPCIPv4CidrBlockAssociation", "net-cidr-pods", "vpc-cidr-assoc-0123", {vpcIdRef.name = "net", cidrBlock = "100.64.0.0/16", "(length(keys(@)))" = 3})
+        _imported("Subnet", "pods-a", "subnet-0123", {cidrBlock = "100.64.0.0/18"})
+        _network({status.network.cidr.ipv4Secondary = [{name = "pods", id = "Pending", cidr = "100.64.0.0/16"}]})
+    ])
+    # Not associated yet: only the new subnets in the range wait.
+    _ranged("secondary-cidrs-new-subnets-wait", [_range("")], {}, [
+        _mr("Subnet", "nodes-a", {cidrBlock = "10.0.16.0/20"})
+        _mr("Subnet", "past-a", {cidrBlock = "100.64.64.0/24"})
+        _composed({Subnet = 2, VPCIPv4CidrBlockAssociation = 1})
+    ])
+    # Associated, though not Ready: the ID is what counts.
+    _ranged("secondary-cidrs-id-releases-subnets", [_range("vpc-cidr-assoc-0123")], {}, [
+        _mr("Subnet", "first-a", {cidrBlock = "100.64.0.0/24"})
+        _mr("Subnet", "last-a", {cidrBlock = "100.64.63.0/24"})
+        _composed({Subnet = 4})
+    ])
+    # A subnet that exists is never left out, which would delete it: neither a
+    # composed one, nor one with an external name.
+    _ranged("secondary-cidrs-existing-subnets-stay", [
+        _observed("Subnet", "first-a", "subnet-first-a", "subnet-0123", {})
+    ], {externalName = "subnet-0456"}, [
+        _mr("Subnet", "first-a", {cidrBlock = "100.64.0.0/24"})
+        _mr("Subnet", "last-a", {cidrBlock = "100.64.63.0/24"})
+        _composed({Subnet = 4})
+    ])
+    # IPAM: the pool and size are rendered, the CIDR and what is in it observed.
+    _test("secondary-cidrs-from-ipam", {
+        vpc = {cidr = "10.0.0.0/16", managementPolicies = ["Observe", "Create"], secondaryCidrs = [{name = "pods", ipamPoolId = "ipam-pool-0123", netmaskLength = 20}]}
+        subnets = [{name = "pods-a", availabilityZone = "a", cidr = "10.9.0.0/24"}]
+    }, [_range("") | {status.atProvider.cidrBlock = "10.9.0.0/20"}], [
+        _mr("VPCIPv4CidrBlockAssociation", "net-cidr-pods", {ipv4IpamPoolId = "ipam-pool-0123", ipv4NetmaskLength = 20} | _absent("cidrBlock")) | {spec.managementPolicies = ["Observe", "Create"]}
+        _composed({Subnet = 0})
+        _network({status.network.cidr.ipv4Secondary = [{name = "pods", id = "Pending", cidr = "10.9.0.0/20"}]})
+    ])
+    # Deletion order: subnet, then its range, then the VPC.
+    _ranged("secondary-cidrs-usages", [
+        o | {status.conditions = [{type = "Ready", status = "True"}]} for o in [
+            _observed("VPC", "net", "vpc", "vpc-0123", {})
+            _range("vpc-cidr-assoc-0123")
+            _observed("Subnet", "first-a", "subnet-first-a", "subnet-0123", {})
+            _observed("Subnet", "nodes-a", "subnet-nodes-a", "subnet-0456", {})
+        ]
+    ], {}, [
+        {apiVersion = "protection.crossplane.io/v1beta1", kind = "Usage", metadata.name = "net-delete-vpc-cidr-pods-before-vpc", spec = {of.kind = "VPC", by = {kind = "VPCIPv4CidrBlockAssociation", resourceRef.name = "net-cidr-pods"}}}
+        {apiVersion = "protection.crossplane.io/v1beta1", kind = "Usage", metadata.name = "net-delete-subnet-first-a-before-vpc-cidr-pods", spec = {of = {kind = "VPCIPv4CidrBlockAssociation", resourceRef.name = "net-cidr-pods"}, by = {kind = "Subnet", resourceRef.name = "first-a"}}}
+        _composed({Usage = 4})
+    ])
+]
+
+items = _routeTables + _routes + _flowLogs + _secondaryCidrs

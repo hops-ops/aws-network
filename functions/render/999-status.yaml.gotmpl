@@ -53,6 +53,9 @@ status:
       {{- if $net.cidr.ipv6AmazonProvided }}
       ipv6AmazonProvided: {{ $net.cidr.ipv6AmazonProvided }}
       {{- end }}
+      {{- if $net.cidr.ipv4Secondary }}
+      ipv4Secondary: {{ $net.cidr.ipv4Secondary | toJson }}
+      {{- end }}
     {{- if $net.availabilityZones }}
     availabilityZones:
     {{- range $az := $net.availabilityZones }}

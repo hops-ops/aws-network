@@ -44,6 +44,24 @@
 {{- $vpcReady := get $readiness "vpc" | default false }}
 
 # ==============================================================================
+# Secondary IPv4 Range Observations
+# Build a map of association observations by scanning for vpc-cidr-* resources
+# ==============================================================================
+{{- $vpcCidrs := dict }}
+{{- range $name, $entry := $raw }}
+  {{- if hasPrefix "vpc-cidr-" $name }}
+    {{- $cidrResource := $entry.resource | default dict }}
+    {{- $cidrStatus := $cidrResource.status | default dict }}
+    {{- $cidrAtProvider := $cidrStatus.atProvider | default dict }}
+    {{- $_ := set $vpcCidrs $name (dict
+      "ready" (get $readiness $name | default false)
+      "id" ($cidrAtProvider.id | default "")
+      "cidr" ($cidrAtProvider.cidrBlock | default "")
+    ) }}
+  {{- end }}
+{{- end }}
+
+# ==============================================================================
 # Set $state.observed.vpc slice
 # ==============================================================================
 {{- $state = set $state "observed" (merge $state.observed (dict
@@ -57,6 +75,7 @@
     "ipv6AssociationId" $vpcIpv6AssociationId
     "ownerId" $vpcOwnerId
   )
+  "vpcCidrs" $vpcCidrs
   "_readiness" $readiness
   "_raw" $raw
 )) }}

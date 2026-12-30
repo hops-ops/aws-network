@@ -41,6 +41,7 @@
 {{- $vpcSpec := $spec.vpc | default dict }}
 {{- $vpc := dict
   "cidr" ($vpcSpec.cidr | default "")
+  "secondaryCidrs" ($vpcSpec.secondaryCidrs | default list)
   "externalName" ($vpcSpec.externalName | default "")
   "managementPolicies" ($vpcSpec.managementPolicies | default $managementPolicies)
   "forProvider" ($vpcSpec.forProvider | default dict)

@@ -5,6 +5,19 @@
 # Depends on: 006-state-network-vpc.yaml.gotmpl ($state.network.vpc, $state.spec.effective)
 #
 
+# The number of the /<prefix> block an IPv4 address is in: a subnet is in a
+# range when both are in the same block of the range's size.
+{{- define "network.ipv4Block" -}}
+  {{- $block := 0 }}
+  {{- range $octet := splitList "." (splitList "/" (index . 0) | first) }}
+    {{- $block = add (mul $block 256) (atoi $octet) }}
+  {{- end }}
+  {{- range until (sub 32 (atoi (index . 1)) | int) }}
+    {{- $block = div $block 2 }}
+  {{- end }}
+  {{- $block -}}
+{{- end }}
+
 {{- $eff := $state.spec.effective }}
 
 # ==============================================================================
@@ -67,11 +80,28 @@
       $k8sRoleTag "1"
     ) }}
 
+    # A new subnet in a secondary range waits until that range is associated
+    # (its ID is observed). One that exists, observed or by its external name,
+    # never waits: leaving it out of the render would delete it.
+    {{- $resourceName := printf "subnet-%s" $subnetName }}
+    {{- $secondaryCidr := dict }}
+    {{- range $secondary := $state.network.vpc.secondaryCidrs }}
+      {{- if and $subnetCidr $secondary.cidr }}
+        {{- $prefix := splitList "/" $secondary.cidr | last }}
+        {{- if eq (include "network.ipv4Block" (list $subnetCidr $prefix)) (include "network.ipv4Block" (list $secondary.cidr $prefix)) }}
+          {{- $secondaryCidr = $secondary }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- $exists := or (ne $subnetExternalName "") (hasKey $state.observed.subnets $resourceName) }}
+
     {{- $config := dict
       "name" $subnetName
       "externalName" $subnetExternalName
       "managementPolicies" $subnetManagementPolicies
-      "resourceName" (printf "subnet-%s" $subnetName)
+      "resourceName" $resourceName
+      "secondaryCidr" $secondaryCidr
+      "waiting" (and $secondaryCidr (not $secondaryCidr.id) (not $exists))
       "cidr" $subnetCidr
       "az" $fullAz
       "azSuffix" $azSuffix

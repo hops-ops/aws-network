@@ -532,6 +532,7 @@ spec:
   | Resource | External name | `forProvider` |
   |----------|---------------|---------------|
   | VPC | `vpc.externalName` | `vpc.forProvider` |
+  | Secondary IPv4 range | `vpc.secondaryCidrs[].externalName` | none (untagged) |
   | Listed subnet | `subnets[].externalName` | `subnets[].forProvider` |
   | Layout subnet | `subnetLayout.externalNames.{tier}-{az}` | `subnetLayout.forProvider.{tier}-{az}` |
   | Internet gateway | `internetGateway.externalName` | `internetGateway.forProvider` |
@@ -546,6 +547,10 @@ spec:
   | Route | `routeTables.routes.{table key}[].externalName` (`{route table ID}_{destination}`, optional) | `routeTables.routes.{table key}[].forProvider` |
   | Route table association | `routeTables.associationExternalNames.{subnet name}` | none (untagged) |
 
+- `vpc.secondaryCidrs` lists the VPC's IPv4 ranges next to `vpc.cidr`, each with
+  its association ID. State the `cidr` of an imported range even when IPAM
+  allocated it, and leave `ipamPoolId` out: AWS does not report the pool. See
+  `examples/networks/import-secondary-cidrs.yaml`.
 - `mapPublicIpOnLaunch` follows the tier. A public subnet with it off, or a
   private one with it on, states it in its `forProvider`.
 - AWS assigns the ids of a transit gateway attachment and a flow log, so an
@@ -599,6 +604,7 @@ spec:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `cidr` | string | No* | IPv4 CIDR block (e.g., "10.1.0.0/16") |
+| `secondaryCidrs[]` | []object | No | IPv4 ranges next to `cidr`; see below |
 | `ipv6.ula.enabled` | boolean | No | Enable ULA IPv6 |
 | `ipv6.ula.cidr` | string | No | ULA IPv6 CIDR (e.g., "fd00::/56") |
 | `ipv6.ula.ipamPoolId` | string | No | IPAM pool ID for ULA IPv6 |
@@ -607,6 +613,33 @@ spec:
 | `forProvider` | object | No | Pass-through for VPC forProvider fields; each key replaces the rendered one (`tags` is the complete tag set) |
 
 *Required unless using `ipam.ipv4`
+
+### spec.vpc.secondaryCidrs[]
+
+```yaml
+spec:
+  vpc:
+    cidr: "10.0.0.0/16"
+    secondaryCidrs:
+      - name: pods
+        cidr: "100.64.0.0/16"
+      - name: burst
+        ipamPoolId: ipam-pool-0123456789abcdef0
+        netmaskLength: 20
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | Yes | Key of the range; the resource is `{network}-cidr-{name}` |
+| `cidr` | string | No* | IPv4 CIDR block |
+| `ipamPoolId` | string | No* | IPAM pool to allocate the range from; the result is in `status.network.cidr.ipv4Secondary` |
+| `netmaskLength` | int | No | Size to allocate from the pool (default: the pool's) |
+| `externalName` | string | No | CIDR association ID to import |
+
+*One of the two is required
+
+A new listed subnet in a secondary range is rendered once that range's
+association ID is observed. `subnetLayout` uses the primary range only.
 
 ### spec.subnets[]
 
@@ -780,6 +813,10 @@ status:
       ipv6Ula: "fd00:dead:beef::/56"
       ipv6Gua: "2600:1f18:abc::/56"
       ipv6AmazonProvided: "2600:1f18:abc::/56"  # If using Amazon-provided
+      ipv4Secondary:  # If using vpc.secondaryCidrs
+        - name: pods
+          id: vpc-cidr-assoc-abc123
+          cidr: "100.64.0.0/16"
     availabilityZones:
       - us-east-1a
       - us-east-1b

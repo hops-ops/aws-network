@@ -343,6 +343,56 @@ spec:
                     description: |
                       IPv4 CIDR block for the VPC (e.g., "10.1.0.0/16").
                       Optional when using networkAllocations.ipv4.
+                  secondaryCidrs:
+                    type: array
+                    description: |
+                      IPv4 ranges the VPC has next to cidr. A listed subnet may
+                      be in one of them: a new one is created once its range is
+                      associated. subnetLayout uses the primary range only.
+                      Management operations follow vpc.managementPolicies.
+                    maxItems: 50
+                    x-kubernetes-list-type: map
+                    x-kubernetes-list-map-keys:
+                    - name
+                    items:
+                      type: object
+                      required:
+                      - name
+                      x-kubernetes-validations:
+                      - rule: "has(self.cidr) || has(self.ipamPoolId)"
+                        message: a secondary range needs a cidr, or an ipamPoolId to allocate it from.
+                      properties:
+                        name:
+                          type: string
+                          description: |
+                            Key of this range; its resource is named
+                            "{network}-cidr-{name}".
+                          maxLength: 63
+                          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                        cidr:
+                          type: string
+                          description: |
+                            IPv4 CIDR block (e.g., "100.64.0.0/16"). Optional
+                            with ipamPoolId; an imported range states it however
+                            it was allocated.
+                          maxLength: 18
+                          pattern: "^[0-9]+([.][0-9]+){3}/[0-9]+$"
+                        externalName:
+                          type: string
+                          description: |
+                            CIDR association ID to adopt (e.g.,
+                            vpc-cidr-assoc-0123456789abcdef0). When set, Crossplane
+                            imports the existing association instead of creating a new one.
+                        ipamPoolId:
+                          type: string
+                          description: IPAM pool to allocate the range from.
+                        netmaskLength:
+                          type: integer
+                          description: |
+                            Size of the range to allocate from ipamPoolId. Omitted,
+                            the pool's default is used.
+                          minimum: 16
+                          maximum: 28
                   ipv6:
                     type: object
                     description: Optional IPv6 configuration for dual-stack.
@@ -987,6 +1037,20 @@ spec:
                         type: string
                       ipv6AmazonProvided:
                         type: string
+                      ipv4Secondary:
+                        type: array
+                        description: The VPC's secondary IPv4 ranges.
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            id:
+                              type: string
+                              description: CIDR association ID.
+                            cidr:
+                              type: string
+                              description: The range, also when IPAM allocated it.
                   availabilityZones:
                     type: array
                     items:
