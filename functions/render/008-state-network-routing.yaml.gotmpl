@@ -110,17 +110,32 @@
 # public subnets share one table and each private subnet uses its zone's.
 # A table's key in routeTables.externalNames and forProvider is "public",
 # "public-<key>" or "private-<key>".
+#
+# routeTables.additionalKeys lists tables by that key whether or not a subnet
+# uses them. Each goes through the loops below as a subnet would, after the
+# subnets: a listed table that a subnet uses is that subnet's table, and keeps
+# its resource when its first subnet comes or its last one goes.
 {{- $routeTablesByKey := dict }}
 {{- $publicRouteTables := list }}
 {{- $privateRouteTables := list }}
+{{- $additionalPublic := list }}
+{{- $additionalPrivate := list }}
+{{- range $key := $eff.routeTables.additionalKeys }}
+  {{- if hasPrefix "private-" $key }}
+    {{- $additionalPrivate = append $additionalPrivate (dict "routeTable" (trimPrefix "private-" $key) "azSuffix" "" "unused" true) }}
+  {{- else }}
+    {{- $additionalPublic = append $additionalPublic (dict "routeTable" (trimPrefix "public" $key | trimPrefix "-") "unused" true) }}
+  {{- end }}
+{{- end }}
 
-{{- range $subnet := $state.network.subnets.public }}
+{{- range $subnet := concat $state.network.subnets.public $additionalPublic }}
   {{- $rt := dict "key" "public" "name" (printf "%s-public" $state.network.name) "resourceName" "rt-public" "routePrefix" "public" }}
   {{- with $subnet.routeTable }}
     {{- $resourceName := printf "rt-public-%s" . }}
     {{- $rt = dict "key" (printf "public-%s" .) "name" (printf "%s-public-rt-%s" $state.network.name .) "resourceName" $resourceName "routePrefix" $resourceName }}
   {{- end }}
   {{- $_ := set $rt "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "public")) }}
+  {{- $_ := set $rt "unused" (hasKey $subnet "unused") }}
   {{- $_ := set $subnet "routeTableKey" $rt.key }}
   {{- if not (hasKey $routeTablesByKey $rt.key) }}
     {{- $publicRouteTables = append $publicRouteTables $rt }}
@@ -128,13 +143,17 @@
   {{- end }}
 {{- end }}
 
-{{- range $subnet := $state.network.subnets.private }}
+{{- range $subnet := concat $state.network.subnets.private $additionalPrivate }}
   {{- $tableKey := $subnet.routeTable | default $subnet.azSuffix }}
   # A table's zone decides which NAT gateway it uses: the zone it is named
-  # after, else that of the first listed subnet that names it.
+  # after, else that of the first listed subnet that names it, else none.
   {{- $azSuffix := $subnet.azSuffix }}
   {{- if has $tableKey $state.network.subnets.availabilityZones }}
     {{- $azSuffix = $tableKey }}
+  {{- end }}
+  {{- $labels := merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private") }}
+  {{- if $azSuffix }}
+    {{- $labels = merge $labels (dict "hops.ops.com.ai/az" $azSuffix) }}
   {{- end }}
   {{- $resourceName := printf "rt-private-%s" $tableKey }}
   {{- $rt := dict
@@ -143,7 +162,8 @@
     "resourceName" $resourceName
     "routePrefix" $resourceName
     "azSuffix" $azSuffix
-    "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private" "hops.ops.com.ai/az" $azSuffix))
+    "labels" $labels
+    "unused" (hasKey $subnet "unused")
   }}
   {{- $_ := set $subnet "routeTableKey" $rt.key }}
   {{- if not (hasKey $routeTablesByKey $rt.key) }}
@@ -157,14 +177,12 @@
   {{- end }}
 {{- end }}
 
-{{- $routeTablesRender := or $state.network.subnets.hasPublic $state.network.subnets.hasPrivate }}
-
 # A route table has one route per destination, so a default route is rendered
-# only where the table keeps them (defaultRoutes) and no route in
-# routeTables.routes has that destination.
+# only where the table keeps them (defaultRoutes; omitted, a table that a subnet
+# uses does) and no route in routeTables.routes has that destination.
 {{- range $key, $rt := $routeTablesByKey }}
   {{- $routes := get $eff.routeTables.routes $key | default list }}
-  {{- $defaults := true }}
+  {{- $defaults := not $rt.unused }}
   {{- if hasKey $eff.routeTables.defaultRoutes $key }}
     {{- $defaults = get $eff.routeTables.defaultRoutes $key }}
   {{- end }}
@@ -182,9 +200,11 @@
   {{- $_ := set $rt "defaultIpv6" $defaultIpv6 }}
 {{- end }}
 
-# A key no table has would drop its routes without a word. There are no tables
-# to compare with until there are subnets (IPAM allocation pending).
-{{- if $routeTablesRender }}
+# A key no table has would drop its routes without a word. A layout's tables are
+# not known until its subnets are (IPAM allocation pending).
+{{- $layoutHasSubnets := or $eff.subnetLayout.public.enabled $eff.subnetLayout.private.enabled }}
+{{- $subnetsPending := and $state.network.mode.layout $layoutHasSubnets (not $state.network.subnets.render) }}
+{{- if not $subnetsPending }}
   {{- range $field, $byTable := dict "routes" $eff.routeTables.routes "defaultRoutes" $eff.routeTables.defaultRoutes }}
     {{- range $key, $_ := $byTable }}
       {{- if not (hasKey $routeTablesByKey $key) }}
@@ -195,7 +215,7 @@
 {{- end }}
 
 {{- $routeTables := dict
-  "render" $routeTablesRender
+  "render" (gt (len $routeTablesByKey) 0)
   "public" $publicRouteTables
   "private" $privateRouteTables
   "byKey" $routeTablesByKey
@@ -251,8 +271,8 @@
   {{- $endpointName := printf "%s-endpoint-%s" $state.network.name $endpoint.name }}
   {{- $endpointResourceName := printf "vpc-endpoint-%s" $endpoint.name }}
 
-  # An unknown key would drop the association without a word. There is nothing
-  # to compare with until there are subnets (IPAM allocation pending).
+  # An unknown key would drop the association without a word. A layout's tables
+  # and subnets are not known at first (IPAM allocation pending).
   {{- $associations := list }}
   {{- range $key := $endpoint.routeTables }}
     {{- if hasKey $routeTablesByKey $key }}
@@ -266,7 +286,7 @@
         "parent" (dict "kind" "RouteTable" "name" $rt.name "resourceName" $rt.resourceName)
         "parentReady" (get $state.observed.rt $rt.resourceName | default dict).ready
       ) }}
-    {{- else if $routeTablesRender }}
+    {{- else if not $subnetsPending }}
       {{- fail (printf "vpcEndpoints[%s].routeTables: %q is not a route table of this Network (it has %s)" $endpoint.name $key (keys $routeTablesByKey | sortAlpha | join ", ")) }}
     {{- end }}
   {{- end }}
@@ -282,7 +302,7 @@
         "parent" (dict "kind" "Subnet" "name" $subnet.name "resourceName" $subnet.resourceName)
         "parentReady" (get $state.observed.subnets $subnet.resourceName | default dict).ready
       ) }}
-    {{- else if $state.network.subnets.render }}
+    {{- else if not $subnetsPending }}
       {{- fail (printf "vpcEndpoints[%s].subnets: %q is not a subnet of this Network (it has %s)" $endpoint.name $key (keys $subnetsByKey | sortAlpha | join ", ")) }}
     {{- end }}
   {{- end }}

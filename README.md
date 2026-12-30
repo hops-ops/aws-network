@@ -582,6 +582,21 @@ spec:
   share a table, and two subnets of one zone different keys when they do not;
   `examples/networks/import-route-table-keys.yaml` does both. A table is keyed
   `{tier}-{key}` in `routeTables.externalNames` and `routeTables.forProvider`.
+- A route table that no subnet uses goes in `routeTables.additionalKeys`, with
+  its ID in `routeTables.externalNames` and its tags in `routeTables.forProvider`
+  under the same key:
+  - The key is `{tier}-{key}`: `public` for a table with a route to an internet
+    gateway, else `private`, then a key of its own. The ID without `rtb-` always
+    is one. A zone's letter or a key that `subnets[].routeTable` states is not:
+    it names the table those subnets use.
+  - It has no default routes, so state every static route it has, `0.0.0.0/0`
+    and `::/0` too, in `routeTables.routes`. `defaultRoutes` is not needed.
+  - The VPC's main route table is stated the same way when no listed subnet
+    relies on it. AWS deletes it only with its VPC, so before managing such a
+    Network leave `Delete` out of `routeTables.managementPolicies`: the table's
+    deletion would fail, and the VPC's waits for it.
+
+  See `examples/networks/import-unused-route-tables.yaml`.
 
 ## Cost Summary
 
@@ -709,16 +724,17 @@ association ID is observed. `subnetLayout` uses the primary range only.
 
 A Network renders one public route table and one private table per zone, or the
 tables that `subnets[].routeTable` names. Moving a live subnet to another table
-re-associates it; a table no subnet uses any more is deleted, so expect a short
-gap in that subnet's egress.
+re-associates it, so expect a short gap in that subnet's egress. A table no
+subnet uses any more is deleted, unless `additionalKeys` lists it.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
+| `additionalKeys` | string[] | [] | Tables to have whether or not a subnet uses them, by key: `public` or `{tier}-{key}`; see below |
 | `externalNames` | object | {} | Route table IDs to import, keyed `public`, `private-{az}` or `{tier}-{key}` |
 | `associationExternalNames` | object | {} | Association IDs to import, keyed by subnet name or `{tier}-{az}` |
 | `forProvider` | object | {} | Pass-through per route table, keyed like `externalNames` (`tags` is the complete tag set) |
 | `routes` | object | {} | Routes per route table, keyed like `externalNames`; see below |
-| `defaultRoutes` | object | {} | `false` per route table key for a table without the Network's default routes |
+| `defaultRoutes` | object | {} | Whether a table has the Network's default routes, per route table key. Omitted: yes if a subnet uses the table, no if only `additionalKeys` lists it |
 | `managementPolicies` | []string | top-level | Management operations for route tables, associations and routes |
 
 A route has a `destination` (IPv4 CIDR, IPv6 CIDR or `pl-` prefix list) and a
@@ -746,6 +762,26 @@ spec:
 Replacing a default route of a live network deletes one route and creates
 another to the same destination: that traffic is dropped in between, for up to
 one provider poll interval.
+
+`additionalKeys` lists route tables that need no subnet. Such a table has the
+key it would have if a subnet named it, so every field keyed by route table, and
+`vpcEndpoints[].routeTables`, takes it, and it stays the same resource when a
+subnet starts or stops using it:
+
+```yaml
+spec:
+  routeTables:
+    additionalKeys: [private-spare]
+    routes:
+      private-spare:
+        - destination: "10.0.0.0/8"
+          target: tgw-0123456789abcdef0
+```
+
+It has only the routes `routes` states. `defaultRoutes.private-spare: true` adds
+the default ones the Network has gateways for: a table no subnet uses has no
+zone, so with `HighlyAvailable` NAT it gets no `0.0.0.0/0` unless its key is that
+of a zone.
 
 ### spec.nat
 

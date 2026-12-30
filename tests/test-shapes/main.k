@@ -448,4 +448,97 @@ _vpcEndpoints = [
     ])
 ]
 
-items = _routeTables + _routes + _flowLogs + _secondaryCidrs + _vpcEndpoints
+# -----------------------------------------------------------------------------
+# routeTables.additionalKeys
+# -----------------------------------------------------------------------------
+_additionalKeys = [
+    # A VPC without subnets: a route table, and no association or route.
+    _test("additional-route-table-alone", {
+        managementPolicies = _observe
+        subnetLayout = {public.enabled = False, private.enabled = False}
+        routeTables = {
+            additionalKeys = ["private-old"]
+            externalNames = {"private-old" = "rtb-0old"}
+            forProvider = {"private-old" = {tags = {}}}
+        }
+    }, [
+        _observed("RouteTable", "net-private-rt-old", "rt-private-old", "rtb-0old", {})
+    ], [
+        _imported("RouteTable", "net-private-rt-old", "rtb-0old", {vpcIdRef.name = "net", "(length(keys(tags)))" = 0})
+        _composed({VPC = 1, RouteTable = 1, RouteTableAssociation = 0, Route = 0, Subnet = 0})
+        _network({status.network = {routeTables = {private = [{name = "net-private-rt-old", id = "rtb-0old", "(length(keys(@)))" = 2}]}, "(contains(keys(@), 'subnets'))" = False}})
+    ])
+    # Next to subnet tables, with NAT and IPv6: no default route, but for the
+    # table that says so; the stated routes; the tables of the subnets as before.
+    _test("additional-route-tables-routes", {
+        vpc = {cidr = "10.0.0.0/16", ipv6.amazonProvided.enabled = True}
+        subnets = [_pub("a", "10.0.0.0/24"), {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20"}]
+        nat.enabled = True
+        routeTables = {
+            additionalKeys = ["private-old", "private-spare", "public-edge", "private-extra"]
+            externalNames = {"private-spare" = "rtb-0spare"}
+            routes = {"private-spare" = [
+                {destination = "0.0.0.0/0", target = "tgw-0123", externalName = "rtb-0spare_0.0.0.0/0"}
+                {destination = "10.1.0.0/16", target = "pcx-0123"}
+            ]}
+            defaultRoutes = {"private-extra" = True}
+        }
+    }, [], [
+        _mr("RouteTable", "net-private-rt-old", {tags.Name = "net-private-rt-old"}) | {"(contains(keys(metadata.annotations), 'crossplane.io/external-name'))" = False}
+        _mr("RouteTable", "net-public-rt-edge", {vpcIdRef.name = "net"}) | {metadata.labels = {"hops.ops.com.ai/tier" = "public"}}
+        _mr("Route", "net-rt-private-spare.0-0-0-0-0", {routeTableIdRef.name = "net-private-rt-spare", destinationCidrBlock = "0.0.0.0/0", transitGatewayId = "tgw-0123"}) | {metadata.annotations = {"crossplane.io/external-name" = "rtb-0spare_0.0.0.0/0"}}
+        _mr("Route", "net-rt-private-spare.10-1-0-0-16", {vpcPeeringConnectionId = "pcx-0123"})
+        _mr("Route", "net-rt-private-extra-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _mr("Route", "net-rt-private-extra-default-ipv6", {egressOnlyGatewayIdRef.name = "net"})
+        _table("pub-a", "net-public")
+        _table("app-a", "net-private-rt-a")
+        # Two defaults each for public, private-a and private-extra; two stated.
+        _composed({RouteTable = 6, RouteTableAssociation = 2, Route = 8})
+    ])
+    # A gateway endpoint on a table no subnet uses.
+    _test("additional-route-table-gateway-endpoint", {
+        managementPolicies = _observe
+        subnets = _twoZones
+        routeTables = {
+            additionalKeys = ["private-old"]
+            externalNames = {"private-a" = "rtb-0a", "private-b" = "rtb-0b", "private-old" = "rtb-0old"}
+        }
+        vpcEndpoints = [{name = "s3", serviceName = _s3, externalName = "vpce-0s3", routeTables = ["private-a", "private-old"]}]
+    }, [], [
+        _imported("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-old", "vpce-0s3/rtb-0old", {routeTableIdRef.name = "net-private-rt-old"})
+        _imported("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-a", "vpce-0s3/rtb-0a", {routeTableIdRef.name = "net-private-rt-a"})
+        _composed({RouteTable = 3, VPCEndpointRouteTableAssociation = 2})
+    ])
+    # Listing a table that a subnet uses changes nothing: one table, its zone and
+    # its default routes. "public" is listed without a public subnet.
+    _test("additional-route-table-used-by-subnet", {
+        subnets = [
+            _pub("a", "10.0.0.0/24") | {routeTable = "edge"}
+            {name = "app-b", availabilityZone = "b", cidr = "10.0.16.0/20", routeTable = "app"}
+        ]
+        nat.enabled = True
+        routeTables.additionalKeys = ["private-app", "public-edge", "public"]
+    }, [], [
+        _mr("RouteTable", "net-private-rt-app", {}) | {metadata.labels = {"hops.ops.com.ai/az" = "b"}}
+        _mr("RouteTable", "net-public", {})
+        _mr("Route", "net-rt-private-app-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _mr("Route", "net-rt-public-edge-default-ipv4", {gatewayIdRef.name = "net"})
+        _composed({RouteTable = 3, RouteTableAssociation = 2, Route = 2})
+        _network({status.network.routeTables.private = [{name = "net-private-rt-app", availabilityZone = "us-east-2b"}]})
+    ])
+    # A layout's subnets are unknown while IPAM allocates the VPC's CIDR: the
+    # listed table is there already, and a key of a later table is no error.
+    _test("additional-route-table-before-layout-subnets", {
+        ipam.ipv4 = {enabled = True, poolId = "ipam-pool-0123"}
+        subnetLayout.availabilityZones = ["a", "b"]
+        routeTables = {
+            additionalKeys = ["private-spare"]
+            routes = {"private-a" = [{destination = "10.1.0.0/16", target = "pcx-0123"}], "private-spare" = [{destination = "10.1.0.0/16", target = "pcx-0123"}]}
+        }
+    }, [], [
+        _mr("Route", "net-rt-private-spare.10-1-0-0-16", {routeTableIdRef.name = "net-private-rt-spare"})
+        _composed({RouteTable = 1, Route = 1, Subnet = 0})
+    ])
+]
+
+items = _routeTables + _routes + _flowLogs + _secondaryCidrs + _vpcEndpoints + _additionalKeys

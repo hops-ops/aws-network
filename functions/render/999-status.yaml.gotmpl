@@ -103,7 +103,9 @@ status:
       {{- range $rt := $net.routeTables.private }}
         - name: {{ $rt.name | quote }}
           id: {{ $rt.id }}
+          {{- if $rt.availabilityZone }}
           availabilityZone: {{ $rt.availabilityZone }}
+          {{- end }}
       {{- end }}
       {{- end }}
     {{- end }}

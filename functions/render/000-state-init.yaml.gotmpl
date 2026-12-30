@@ -164,6 +164,7 @@
 # Route tables configuration
 {{- $rtSpec := $spec.routeTables | default dict }}
 {{- $routeTables := dict
+  "additionalKeys" ($rtSpec.additionalKeys | default list)
   "externalNames" ($rtSpec.externalNames | default dict)
   "associationExternalNames" ($rtSpec.associationExternalNames | default dict)
   "forProvider" ($rtSpec.forProvider | default dict)

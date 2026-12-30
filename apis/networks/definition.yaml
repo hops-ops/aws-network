@@ -679,6 +679,20 @@ spec:
                 type: object
                 description: Route table configuration.
                 properties:
+                  additionalKeys:
+                    type: array
+                    description: |
+                      Keys of route tables the Network has whether or not a subnet
+                      uses them: "public", "public-{key}" or "private-{key}", as in
+                      externalNames. Such a table has no association, and its
+                      routes are the stated ones (see defaultRoutes). Listing a
+                      table that subnets use keeps it when the last one leaves.
+                    maxItems: 200
+                    x-kubernetes-list-type: set
+                    items:
+                      type: string
+                      maxLength: 71
+                      pattern: "^(public|(public|private)-[a-z0-9]([-a-z0-9]*[a-z0-9])?)$"
                   managementPolicies:
                     type: array
                     description: Management operations for route tables. Overrides top-level if set.
@@ -697,7 +711,7 @@ spec:
                       Map of route table keys to existing AWS route table IDs for import.
                       Keys: "public" for the shared public RT, "private-{az}" for
                       private RTs, and "public-{key}" / "private-{key}" for a RT
-                      that subnets[].routeTable names.
+                      that subnets[].routeTable names or additionalKeys lists.
                     x-kubernetes-preserve-unknown-fields: true
                   associationExternalNames:
                     type: object
@@ -783,8 +797,9 @@ spec:
                     description: |
                       Map of route table keys (as in externalNames) to whether the
                       Network renders its default routes in that table. Omitted
-                      means true; false for a table without them, such as that
-                      of an isolated subnet.
+                      means true for a table that a subnet uses and false for one
+                      that only additionalKeys lists. State false for a table
+                      without them, such as that of an isolated subnet.
                     additionalProperties:
                       type: boolean
 

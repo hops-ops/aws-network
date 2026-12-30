@@ -102,7 +102,7 @@
 
 # Build route tables status
 {{- $routeTablesStatus := dict }}
-{{- if $net.subnets.hasPublic }}
+{{- if $net.routeTables.public }}
   {{- $publicRtStatus := list }}
   {{- range $rt := $net.routeTables.public }}
     {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
@@ -113,15 +113,18 @@
   {{- end }}
   {{- $routeTablesStatus = set $routeTablesStatus "public" $publicRtStatus }}
 {{- end }}
-{{- if $net.subnets.hasPrivate }}
+{{- if $net.routeTables.private }}
   {{- $privateRtStatus := list }}
   {{- range $rt := $net.routeTables.private }}
     {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
-    {{- $privateRtStatus = append $privateRtStatus (dict
+    {{- $rtStatus := dict
       "name" $rt.name
       "id" ($rtObs.id | default "Pending")
-      "availabilityZone" (printf "%s%s" $net.region $rt.azSuffix)
-    ) }}
+    }}
+    {{- if $rt.azSuffix }}
+      {{- $rtStatus = set $rtStatus "availabilityZone" (printf "%s%s" $net.region $rt.azSuffix) }}
+    {{- end }}
+    {{- $privateRtStatus = append $privateRtStatus $rtStatus }}
   {{- end }}
   {{- $routeTablesStatus = set $routeTablesStatus "private" $privateRtStatus }}
 {{- end }}
@@ -177,6 +180,9 @@
 
 {{- if or $net.subnets.hasPublic $net.subnets.hasPrivate }}
   {{- $networkStatus = set $networkStatus "subnets" $subnetsStatus }}
+{{- end }}
+
+{{- if $net.routeTables.render }}
   {{- $networkStatus = set $networkStatus "routeTables" $routeTablesStatus }}
 {{- end }}
 
