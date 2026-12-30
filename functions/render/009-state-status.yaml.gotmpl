@@ -91,15 +91,20 @@
 # Build route tables status
 {{- $routeTablesStatus := dict }}
 {{- if $net.subnets.hasPublic }}
-  {{- $routeTablesStatus = set $routeTablesStatus "public" (list (dict
-    "name" $net.routeTables.publicRouteTableName
-    "id" ($obs.rt.public.id | default "Pending")
-  )) }}
+  {{- $publicRtStatus := list }}
+  {{- range $rt := $net.routeTables.public }}
+    {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
+    {{- $publicRtStatus = append $publicRtStatus (dict
+      "name" $rt.name
+      "id" ($rtObs.id | default "Pending")
+    ) }}
+  {{- end }}
+  {{- $routeTablesStatus = set $routeTablesStatus "public" $publicRtStatus }}
 {{- end }}
 {{- if $net.subnets.hasPrivate }}
   {{- $privateRtStatus := list }}
-  {{- range $rt := $net.routeTables.privateRouteTables }}
-    {{- $rtObs := get $obs.rt.private $rt.resourceName | default dict }}
+  {{- range $rt := $net.routeTables.private }}
+    {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
     {{- $privateRtStatus = append $privateRtStatus (dict
       "name" $rt.name
       "id" ($rtObs.id | default "Pending")

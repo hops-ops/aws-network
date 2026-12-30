@@ -1,0 +1,162 @@
+import models.io.upbound.dev.meta.v1alpha1 as metav1alpha1
+
+# =============================================================================
+# Network shapes beyond the defaults: each is what a person states for a new
+# network and what an observe-only import states for an existing one.
+#
+# In assertResources a key in parentheses is evaluated as a JMESPath expression
+# against the rendered resource; these tests use that to assert absence.
+# =============================================================================
+
+_ec2 = "ec2.aws.m.upbound.io/v1beta1"
+_observe = ["Observe"]
+
+_test = lambda name: str, spec: any, observed: [any], assertions: [any] -> any {
+    metav1alpha1.CompositionTest {
+        metadata.name = name
+        spec = {
+            compositionPath = "apis/networks/composition.yaml"
+            xrdPath = "apis/networks/definition.yaml"
+            timeoutSeconds = 120
+            validate = True
+            xr = {
+                apiVersion = "aws.hops.ops.com.ai/v1alpha1"
+                kind = "Network"
+                metadata = {name = "net", namespace = "default"}
+                spec = {region = "us-east-2", vpc.cidr = "10.0.0.0/16"} | spec
+            }
+            observedResources = observed
+            assertResources = assertions
+        }
+    }
+}
+
+_mr = lambda kind: str, name: str, forProvider: any -> any {
+    {apiVersion = _ec2, kind = kind, metadata.name = name, spec.forProvider = forProvider}
+}
+
+_imported = lambda kind: str, name: str, externalName: str, forProvider: any -> any {
+    _mr(kind, name, forProvider) | {metadata.annotations = {"crossplane.io/external-name" = externalName}, spec.managementPolicies = _observe}
+}
+
+# What the Network reports to have composed: exact counts per kind.
+_composed = lambda counts: {str:int} -> any {
+    {
+        apiVersion = "aws.hops.ops.com.ai/v1alpha1"
+        kind = "Network"
+        metadata.name = "net"
+    } | {"(length(spec.crossplane.resourceRefs[?kind == '${kind}']))" = count for kind, count in counts}
+}
+
+# An observed resource. Not Ready: rendering must depend on the ID alone.
+_observed = lambda kind: str, name: str, resourceName: str, id: str, forProvider: any -> any {
+    {
+        apiVersion = _ec2
+        kind = kind
+        metadata = {name = name, namespace = "default", annotations = {"crossplane.io/composition-resource-name" = resourceName}}
+        spec.forProvider = forProvider
+        status = {conditions = [{type = "Ready", status = "False"}], atProvider.id = id}
+    }
+}
+
+_absent = lambda field: str -> any {
+    {"(contains(keys(@), '${field}'))" = False}
+}
+
+# -----------------------------------------------------------------------------
+# subnets[].routeTable
+# -----------------------------------------------------------------------------
+_pub = lambda az: str, cidr: str -> any {
+    {name = "pub-" + az, availabilityZone = az, cidr = cidr, public = True}
+}
+_table = lambda subnet: str, table: str -> any {
+    _mr("RouteTableAssociation", subnet + "-rta", {subnetIdRef.name = subnet, routeTableIdRef.name = table})
+}
+
+_routeTables = [
+    # Two zones on one table, a third subnet on its own; the default name for the rest.
+    _test("route-table-shared-across-zones", {
+        managementPolicies = _observe
+        subnets = [
+            _pub("a", "10.0.0.0/24")
+            {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20", routeTable = "app"}
+            {name = "app-b", availabilityZone = "b", cidr = "10.0.32.0/20", routeTable = "app"}
+            {name = "db-a", availabilityZone = "a", cidr = "10.0.48.0/24", routeTable = "db"}
+            {name = "rest-b", availabilityZone = "b", cidr = "10.0.49.0/24"}
+        ]
+        nat.enabled = True
+        routeTables = {
+            externalNames = {public = "rtb-0pub", "private-app" = "rtb-0app", "private-db" = "rtb-0db", "private-b" = "rtb-0b"}
+            forProvider = {"private-app" = {tags.Name = "app"}}
+        }
+    }, [], [
+        _imported("RouteTable", "net-public", "rtb-0pub", {})
+        _imported("RouteTable", "net-private-rt-app", "rtb-0app", {tags.Name = "app", "(length(keys(tags)))" = 1})
+        _imported("RouteTable", "net-private-rt-db", "rtb-0db", {})
+        _imported("RouteTable", "net-private-rt-b", "rtb-0b", {})
+        _table("pub-a", "net-public")
+        _table("app-a", "net-private-rt-app")
+        _table("app-b", "net-private-rt-app")
+        _table("db-a", "net-private-rt-db")
+        _table("rest-b", "net-private-rt-b")
+        _mr("Route", "net-rt-private-app-default-ipv4", {routeTableIdRef.name = "net-private-rt-app", natGatewayIdRef.name = "net-nat-a"})
+        _mr("Route", "net-rt-private-db-default-ipv4", {routeTableIdRef.name = "net-private-rt-db", natGatewayIdRef.name = "net-nat-a"})
+        _composed({RouteTable = 4, RouteTableAssociation = 5, Route = 4})
+    ])
+    # HighlyAvailable: a table named after a zone uses that zone's NAT gateway,
+    # any other the gateway of the first listed subnet that names it.
+    _test("route-table-highly-available-nat", {
+        subnets = [
+            _pub("a", "10.0.0.0/24")
+            _pub("b", "10.0.1.0/24")
+            {name = "one", availabilityZone = "a", cidr = "10.0.16.0/20", routeTable = "b"}
+            {name = "two", availabilityZone = "b", cidr = "10.0.32.0/20", routeTable = "app"}
+            {name = "three", availabilityZone = "a", cidr = "10.0.48.0/20", routeTable = "app"}
+        ]
+        nat = {enabled = True, strategy = "HighlyAvailable"}
+    }, [], [
+        _mr("Route", "net-rt-private-b-default-ipv4", {natGatewayIdRef.name = "net-nat-b"})
+        _mr("Route", "net-rt-private-app-default-ipv4", {natGatewayIdRef.name = "net-nat-b"})
+        _composed({RouteTable = 3, Route = 3})
+    ])
+    # Public subnets can name tables too; each gets the internet gateway routes.
+    _test("route-table-public-keys", {
+        vpc = {cidr = "10.0.0.0/16", ipv6.amazonProvided.enabled = True}
+        subnets = [
+            _pub("a", "10.0.0.0/24")
+            _pub("b", "10.0.1.0/24") | {routeTable = "edge"}
+        ]
+        routeTables.externalNames = {"public-edge" = "rtb-0edge"}
+    }, [], [
+        _mr("RouteTable", "net-public-rt-edge", {vpcIdRef.name = "net"}) | {metadata.annotations = {"crossplane.io/external-name" = "rtb-0edge"}}
+        _table("pub-a", "net-public")
+        _table("pub-b", "net-public-rt-edge")
+        _mr("Route", "net-public-default-ipv4", {routeTableIdRef.name = "net-public", gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-public-edge-default-ipv4", {routeTableIdRef.name = "net-public-rt-edge", destinationCidrBlock = "0.0.0.0/0", gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-public-edge-default-ipv6", {routeTableIdRef.name = "net-public-rt-edge", destinationIpv6CidrBlock = "::/0", gatewayIdRef.name = "net"})
+        _composed({RouteTable = 2, Route = 4})
+    ])
+    # Every public subnet names a table: there is no shared one.
+    _test("route-table-no-shared-public", {
+        subnets = [_pub("a", "10.0.0.0/24") | {routeTable = "edge"}]
+    }, [], [
+        _table("pub-a", "net-public-rt-edge")
+        _composed({RouteTable = 1, Route = 1})
+    ])
+    # A live subnet that moves: its association holds the old table's ID.
+    _test("route-table-move-live-subnet", {
+        subnets = [
+            {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20", routeTable = "app"}
+            {name = "app-b", availabilityZone = "b", cidr = "10.0.32.0/20", routeTable = "app"}
+        ]
+    }, [
+        _observed("RouteTable", "net-private-rt-app", "rt-private-app", "rtb-0app", {})
+        _observed("RouteTableAssociation", "app-a-rta", "rta-subnet-app-a", "rtbassoc-0a", {routeTableId = "rtb-0old", routeTableIdRef.name = "net-private-rt-a"})
+        _observed("RouteTableAssociation", "app-b-rta", "rta-subnet-app-b", "rtbassoc-0b", {routeTableId = "rtb-0app", routeTableIdRef.name = "net-private-rt-app"})
+    ], [
+        _mr("RouteTableAssociation", "app-a-rta", {routeTableId = "rtb-0app", routeTableIdRef.name = "net-private-rt-app"})
+        _mr("RouteTableAssociation", "app-b-rta", {routeTableIdRef.name = "net-private-rt-app"} | _absent("routeTableId"))
+    ])
+]
+
+items = _routeTables

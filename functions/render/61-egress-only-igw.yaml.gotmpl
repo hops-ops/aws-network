@@ -57,7 +57,7 @@ spec:
 {{- end }}
 
 # Private IPv6 routes to Egress-Only IGW (one per private route table)
-{{- range $rt := $state.network.routeTables.privateRouteTables }}
+{{- range $rt := $state.network.routeTables.private }}
 ---
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: Route

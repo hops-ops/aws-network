@@ -103,44 +103,65 @@
 {{- $state = set $state "network" (merge $state.network (dict "nat" $nat)) }}
 
 # ==============================================================================
-# Private Route Table Configuration
+# Route Table Configuration
 # ==============================================================================
-{{- $privateRtByAz := dict }}
+# One table per key a tier's subnets name (subnets[].routeTable). Unnamed, the
+# public subnets share one table and each private subnet uses its zone's.
+# A table's key in routeTables.externalNames and forProvider is "public",
+# "public-<key>" or "private-<key>".
+{{- $routeTablesByKey := dict }}
+{{- $publicRouteTables := list }}
 {{- $privateRouteTables := list }}
 
-{{- range $subnet := $state.network.subnets.private }}
-  {{- $azSuffix := $subnet.azSuffix }}
-  {{- if not (hasKey $privateRtByAz $azSuffix) }}
-    {{- $rtName := printf "%s-private-rt-%s" $state.network.name $azSuffix }}
-    {{- $rtConfig := dict
-      "name" $rtName
-      "resourceName" (printf "rt-private-%s" $azSuffix)
-      "azSuffix" $azSuffix
-    }}
-    {{- $privateRouteTables = append $privateRouteTables $rtConfig }}
-    {{- $_ := set $privateRtByAz $azSuffix $rtConfig }}
+{{- range $subnet := $state.network.subnets.public }}
+  {{- $rt := dict "key" "public" "name" (printf "%s-public" $state.network.name) "resourceName" "rt-public" "routePrefix" "public" }}
+  {{- with $subnet.routeTable }}
+    {{- $resourceName := printf "rt-public-%s" . }}
+    {{- $rt = dict "key" (printf "public-%s" .) "name" (printf "%s-public-rt-%s" $state.network.name .) "resourceName" $resourceName "routePrefix" $resourceName }}
+  {{- end }}
+  {{- $_ := set $rt "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "public")) }}
+  {{- $_ := set $subnet "routeTableKey" $rt.key }}
+  {{- if not (hasKey $routeTablesByKey $rt.key) }}
+    {{- $publicRouteTables = append $publicRouteTables $rt }}
+    {{- $_ := set $routeTablesByKey $rt.key $rt }}
   {{- end }}
 {{- end }}
 
-# Map NAT gateways to private route tables
-{{- range $i, $rt := $privateRouteTables }}
-  {{- $azSuffix := $rt.azSuffix }}
-  {{- $targetNatAz := $azSuffix }}
-  {{- if eq $natStrategyUpper "SINGLEAZ" }}
-    {{- $targetNatAz = $singleNatSuffix }}
+{{- range $subnet := $state.network.subnets.private }}
+  {{- $tableKey := $subnet.routeTable | default $subnet.azSuffix }}
+  # A table's zone decides which NAT gateway it uses: the zone it is named
+  # after, else that of the first listed subnet that names it.
+  {{- $azSuffix := $subnet.azSuffix }}
+  {{- if has $tableKey $state.network.subnets.availabilityZones }}
+    {{- $azSuffix = $tableKey }}
   {{- end }}
-  {{- $natConfig := get $natConfigsByAz $targetNatAz }}
-  {{- if $natConfig }}
-    {{- $_ := set $rt "natGateway" $natConfig }}
+  {{- $resourceName := printf "rt-private-%s" $tableKey }}
+  {{- $rt := dict
+    "key" (printf "private-%s" $tableKey)
+    "name" (printf "%s-private-rt-%s" $state.network.name $tableKey)
+    "resourceName" $resourceName
+    "routePrefix" $resourceName
+    "azSuffix" $azSuffix
+    "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private" "hops.ops.com.ai/az" $azSuffix))
+  }}
+  {{- $_ := set $subnet "routeTableKey" $rt.key }}
+  {{- if not (hasKey $routeTablesByKey $rt.key) }}
+    {{- $targetNatAz := $azSuffix }}
+    {{- if eq $natStrategyUpper "SINGLEAZ" }}
+      {{- $targetNatAz = $singleNatSuffix }}
+    {{- end }}
+    {{- $_ := set $rt "natGateway" (get $natConfigsByAz $targetNatAz) }}
+    {{- $privateRouteTables = append $privateRouteTables $rt }}
+    {{- $_ := set $routeTablesByKey $rt.key $rt }}
   {{- end }}
 {{- end }}
 
 {{- $routeTablesRender := or $state.network.subnets.hasPublic $state.network.subnets.hasPrivate }}
 {{- $routeTables := dict
   "render" $routeTablesRender
-  "publicRouteTableName" (printf "%s-public" $state.network.name)
-  "privateRouteTables" $privateRouteTables
-  "privateRtByAz" $privateRtByAz
+  "public" $publicRouteTables
+  "private" $privateRouteTables
+  "byKey" $routeTablesByKey
   "externalNames" $eff.routeTables.externalNames
   "associationExternalNames" $eff.routeTables.associationExternalNames
   "forProvider" $eff.routeTables.forProvider

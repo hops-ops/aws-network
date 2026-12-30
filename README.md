@@ -536,7 +536,7 @@ spec:
   | Layout subnet | `subnetLayout.externalNames.{tier}-{az}` | `subnetLayout.forProvider.{tier}-{az}` |
   | Internet gateway | `internetGateway.externalName` | `internetGateway.forProvider` |
   | Egress-only gateway | `egressOnlyInternetGateway.externalName` | `egressOnlyInternetGateway.forProvider` |
-  | Route table | `routeTables.externalNames.{public\|private-{az}}` | `routeTables.forProvider.{public\|private-{az}}` |
+  | Route table | `routeTables.externalNames.{public\|private-{az}\|{tier}-{key}}` | `routeTables.forProvider.{same key}` |
   | NAT gateway | `nat.externalNames.{az}` | `nat.forProvider.{az}` |
   | Elastic IP | `nat.eipExternalNames.{az}` | `nat.eipForProvider.{az}` |
   | Transit gateway attachment | `transitGateway.externalName` | `transitGateway.forProvider` |
@@ -554,8 +554,12 @@ spec:
 - Routes take no external name and no `forProvider`: a Network renders the
   default routes only (public to the internet gateway, private to the NAT and
   egress-only gateways).
-- Private subnets share one route table per zone (`private-{az}`), so two
-  private subnets in one zone with separate route tables cannot be expressed.
+- `subnets[].routeTable` names the route table a subnet uses. Omitted, public
+  subnets share one table (`public`) and private subnets one per zone
+  (`private-{az}`). Give private subnets of several zones one key when they
+  share a table, and two subnets of one zone different keys when they do not;
+  `examples/networks/import-route-table-keys.yaml` does both. A table is keyed
+  `{tier}-{key}` in `routeTables.externalNames` and `routeTables.forProvider`.
 
 ## Cost Summary
 
@@ -602,6 +606,7 @@ spec:
 | `cidr` | string | No* | IPv4 CIDR block |
 | `availabilityZone` | string | Yes | AZ suffix (a, b, c) |
 | `public` | boolean | No | Public subnet (default: false) |
+| `routeTable` | string | No | Key of the route table the subnet uses (default: the shared table for public, the zone's for private) |
 | `ipv6.ulaCidr` | string | No | ULA IPv6 /64 for subnet (used first when both are set) |
 | `ipv6.amazonProvidedCidr` | string | No | Amazon IPv6 /64 for subnet |
 | `ipv6.assignAddressOnCreation` | boolean | No | Assign IPv6 addresses to new interfaces; only used with a /64 (default: true) |
@@ -649,6 +654,20 @@ spec:
 | `private.netmaskLength` | int | Private subnet netmask (default: 20) |
 | `externalNames` | object | Subnet IDs to import, keyed `{tier}-{az}` |
 | `forProvider` | object | Pass-through per subnet, keyed `{tier}-{az}`, e.g. `mapPublicIpOnLaunch`, `tags` (the complete tag set) |
+
+### spec.routeTables
+
+A Network renders one public route table and one private table per zone, or the
+tables that `subnets[].routeTable` names. Moving a live subnet to another table
+re-associates it; a table no subnet uses any more is deleted, so expect a short
+gap in that subnet's egress.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `externalNames` | object | {} | Route table IDs to import, keyed `public`, `private-{az}` or `{tier}-{key}` |
+| `associationExternalNames` | object | {} | Association IDs to import, keyed by subnet name or `{tier}-{az}` |
+| `forProvider` | object | {} | Pass-through per route table, keyed like `externalNames` (`tags` is the complete tag set) |
+| `managementPolicies` | []string | top-level | Management operations for route tables, associations and routes |
 
 ### spec.nat
 

@@ -82,6 +82,7 @@
       "forProvider" ($subnet.forProvider | default dict)
       "ipv6CidrBlock" $subnetIpv6Cidr
       "assignIpv6AddressOnCreation" $assignIpv6
+      "routeTable" ($subnet.routeTable | default "")
     }}
 
     {{- if $isPublic }}

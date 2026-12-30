@@ -117,7 +117,7 @@ spec:
 {{- end }}
 
 # Private IPv4 routes to NAT Gateways (one per private route table)
-{{- range $rt := $state.network.routeTables.privateRouteTables }}
+{{- range $rt := $state.network.routeTables.private }}
 {{- $natConfig := $rt.natGateway }}
 {{- if $natConfig }}
 {{- $routeKey := printf "route-%s-default-ipv4" $rt.resourceName }}
@@ -133,7 +133,7 @@ spec:
     {{- end }}
   {{- end }}
 {{- end }}
-{{- $routeTableObs := get $state.observed.rt.private $rt.resourceName | default dict }}
+{{- $routeTableObs := get $state.observed.rt $rt.resourceName | default dict }}
 {{- $selectedNatObs := get $state.observed.nat $natConfig.resourceName | default dict }}
 ---
 apiVersion: ec2.aws.m.upbound.io/v1beta1

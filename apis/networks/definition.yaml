@@ -430,6 +430,20 @@ spec:
                       type: boolean
                       description: Whether this is a public subnet (maps public IP on launch).
                       default: false
+                    routeTable:
+                      type: string
+                      description: |
+                        Key of the route table this subnet uses. Subnets of one
+                        tier that state the same key share a table. Omitted, a
+                        private subnet uses its zone's table (the key is the
+                        zone suffix) and public subnets share one table.
+                        In the routeTables maps the table is "private-{key}" or
+                        "public-{key}".
+                        With HighlyAvailable NAT a private table uses the NAT
+                        gateway of the zone it is named after, else that of the
+                        first listed subnet that states the key.
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                     ipv6:
                       type: object
                       description: |
@@ -631,7 +645,9 @@ spec:
                     type: object
                     description: |
                       Map of route table keys to existing AWS route table IDs for import.
-                      Keys: "public" for public RT, "private-{az}" for private RTs.
+                      Keys: "public" for the shared public RT, "private-{az}" for
+                      private RTs, and "public-{key}" / "private-{key}" for a RT
+                      that subnets[].routeTable names.
                     x-kubernetes-preserve-unknown-fields: true
                   associationExternalNames:
                     type: object
@@ -644,8 +660,9 @@ spec:
                   forProvider:
                     type: object
                     description: |
-                      Map of route table keys ("public", "private-{az}", as in
-                      externalNames) to forProvider fields of that route table.
+                      Map of route table keys ("public", "private-{az}",
+                      "{tier}-{key}", as in externalNames) to forProvider fields
+                      of that route table.
                       Each key inside replaces the template's whole value for
                       that key: tags is the complete tag set of that one route
                       table (nothing is stamped; {} for no tags).
