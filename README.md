@@ -562,7 +562,8 @@ spec:
 - `vpcEndpoints` lists the VPC's endpoints. Their associations are found by the
   external names of the endpoint and of the route tables and subnets it names,
   so give all of them one. An endpoint that an AWS service manages (AWS reports
-  `RequesterManaged`) is that service's, not the Network's. See
+  `RequesterManaged`) is that service's, not the Network's. List every security
+  group an endpoint has, the VPC's default one too if it is there. See
   `examples/networks/import-vpc-endpoints.yaml`.
 - A VPC with more than one flow log states the first in `flowLogs` and the rest
   in `additionalFlowLogs`. A flow log with an aggregation interval of 60 seconds
@@ -862,6 +863,13 @@ spec:
 AWS gives a new interface endpoint the VPC's default security group, and the
 groups in `securityGroupIds` are added to it. Remove the default group in AWS if
 the endpoint should not have it.
+
+The provider can swap the default group for one of yours
+(`replaceDefaultAssociation: true` on that group's association), but the Network
+always states `false`. With `true`, an association is created only while the
+default group is still on the endpoint, puts the default group back when it is
+deleted, and can be on one group per endpoint; and the provider refuses to
+change the field on an association that exists, imported ones included.
 
 Use provider-aws-ec2 v2.7.0 or later with `routeTables` or `subnets`. Up to
 v2.6.0 the provider changes the external name of these associations on every

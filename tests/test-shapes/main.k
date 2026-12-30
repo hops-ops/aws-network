@@ -393,7 +393,7 @@ _vpcEndpoints = [
         _imported("VPCEndpoint", "net-endpoint-ecr", "vpce-0ecr", {vpcEndpointType = "Interface", serviceName = _ecr, privateDnsEnabled = True, ipAddressType = "ipv4", tags.Name = "net-endpoint-ecr"})
         _imported("VPCEndpointSubnetAssociation", "net-endpoint-ecr.app-a", "vpce-0ecr/subnet-0a", {vpcEndpointIdRef.name = "net-endpoint-ecr", subnetIdRef.name = "app-a"})
         _imported("VPCEndpointSubnetAssociation", "net-endpoint-ecr.app-b", "vpce-0ecr/subnet-0b", {subnetIdRef.name = "app-b"})
-        _imported("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", "vpce-0ecr/sg-0123", {vpcEndpointIdRef.name = "net-endpoint-ecr", securityGroupId = "sg-0123"})
+        _imported("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", "vpce-0ecr/sg-0123", {vpcEndpointIdRef.name = "net-endpoint-ecr", securityGroupId = "sg-0123", replaceDefaultAssociation = False})
         _composed({VPCEndpoint = 2, VPCEndpointRouteTableAssociation = 2, VPCEndpointSubnetAssociation = 2, VPCEndpointSecurityGroupAssociation = 1})
         _network({status.network.vpcEndpoints = [{name = "s3", id = "Pending"}, {name = "ecr", id = "Pending"}]})
     ])
@@ -410,7 +410,7 @@ _vpcEndpoints = [
         _mr("VPCEndpointRouteTableAssociation", "net-endpoint-s3.private-b", {routeTableIdRef.name = "net-private-rt-b"})
         _mr("VPCEndpoint", "net-endpoint-ecr", {privateDnsEnabled = False}) | {spec.managementPolicies = ["Observe", "Create"]}
         _mr("VPCEndpointSubnetAssociation", "net-endpoint-ecr.private-a", {subnetIdRef.name = "net-private-a"}) | {spec.managementPolicies = ["Observe", "Create"]}
-        _mr("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", {securityGroupId = "sg-0123"}) | {spec.managementPolicies = ["Observe", "Create"], "(contains(keys(metadata.annotations), 'crossplane.io/external-name'))" = False}
+        _mr("VPCEndpointSecurityGroupAssociation", "net-endpoint-ecr.sg-0123", {securityGroupId = "sg-0123", replaceDefaultAssociation = False}) | {spec.managementPolicies = ["Observe", "Create"], "(contains(keys(metadata.annotations), 'crossplane.io/external-name'))" = False}
         _composed({VPCEndpoint = 2, VPCEndpointRouteTableAssociation = 2, VPCEndpointSubnetAssociation = 1, VPCEndpointSecurityGroupAssociation = 1})
     ])
     # An association the provider created keeps the name the provider gave it.

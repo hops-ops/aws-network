@@ -1057,7 +1057,9 @@ spec:
                         Security groups of an Interface endpoint. They are
                         associated after the endpoint is created, and AWS gives a
                         new endpoint the VPC's default security group: remove that
-                        one yourself if the endpoint should not have it.
+                        one yourself if the endpoint should not have it. The
+                        Network never replaces it (replaceDefaultAssociation is
+                        always false).
                       maxItems: 50
                       x-kubernetes-list-type: set
                       items:

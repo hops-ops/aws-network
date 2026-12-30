@@ -306,12 +306,15 @@
       {{- fail (printf "vpcEndpoints[%s].subnets: %q is not a subnet of this Network (it has %s)" $endpoint.name $key (keys $subnetsByKey | sortAlpha | join ", ")) }}
     {{- end }}
   {{- end }}
+  # replaceDefaultAssociation is always stated: AWS does not report it, so an
+  # import that leaves it out has no value for it, and the provider plans its
+  # default (false) as a change that needs a replacement and refuses to make it.
   {{- range $id := $endpoint.securityGroupIds }}
     {{- $associations = append $associations (dict
       "kind" "VPCEndpointSecurityGroupAssociation"
       "key" (printf "sg.%s" $id)
       "childKey" $id
-      "fields" (dict "securityGroupId" $id)
+      "fields" (dict "securityGroupId" $id "replaceDefaultAssociation" false)
       "childExternalName" $id
     ) }}
   {{- end }}
