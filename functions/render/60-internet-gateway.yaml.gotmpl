@@ -63,6 +63,7 @@ spec:
 {{- end }}
 {{- range $rt := $state.network.routeTables.public }}
 {{- range $family, $destination := $families }}
+{{- if ternary $rt.defaultIpv4 $rt.defaultIpv6 (eq $family "ipv4") }}
 {{- $routeName := printf "%s-default-%s" $rt.routePrefix $family }}
 {{- $routeKey := printf "route-%s" $routeName }}
 ---
@@ -107,6 +108,7 @@ spec:
     kind: Route
     resourceRef:
       name: {{ $state.network.name }}-{{ $routeName }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

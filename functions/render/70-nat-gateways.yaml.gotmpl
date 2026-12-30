@@ -119,7 +119,7 @@ spec:
 # Private IPv4 routes to NAT Gateways (one per private route table)
 {{- range $rt := $state.network.routeTables.private }}
 {{- $natConfig := $rt.natGateway }}
-{{- if $natConfig }}
+{{- if and $natConfig $rt.defaultIpv4 }}
 {{- $routeKey := printf "route-%s-default-ipv4" $rt.resourceName }}
 {{- $targetObs := get $state.observed.nat $natConfig.resourceName | default dict }}
 {{- if and (eq $state.network.nat.strategy "SINGLEAZ") (gt (len $state.spec.effective.nat.additionalAzSuffixes) 0) (not $targetObs.ready) }}

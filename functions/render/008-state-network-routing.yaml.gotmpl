@@ -157,6 +157,42 @@
 {{- end }}
 
 {{- $routeTablesRender := or $state.network.subnets.hasPublic $state.network.subnets.hasPrivate }}
+
+# A route table has one route per destination, so a default route is rendered
+# only where the table keeps them (defaultRoutes) and no route in
+# routeTables.routes has that destination.
+{{- range $key, $rt := $routeTablesByKey }}
+  {{- $routes := get $eff.routeTables.routes $key | default list }}
+  {{- $defaults := true }}
+  {{- if hasKey $eff.routeTables.defaultRoutes $key }}
+    {{- $defaults = get $eff.routeTables.defaultRoutes $key }}
+  {{- end }}
+  {{- $defaultIpv4 := $defaults }}
+  {{- $defaultIpv6 := $defaults }}
+  {{- range $route := $routes }}
+    {{- if eq $route.destination "0.0.0.0/0" }}
+      {{- $defaultIpv4 = false }}
+    {{- else if regexMatch "^[0:]+/0$" $route.destination }}
+      {{- $defaultIpv6 = false }}
+    {{- end }}
+  {{- end }}
+  {{- $_ := set $rt "routes" $routes }}
+  {{- $_ := set $rt "defaultIpv4" $defaultIpv4 }}
+  {{- $_ := set $rt "defaultIpv6" $defaultIpv6 }}
+{{- end }}
+
+# A key no table has would drop its routes without a word. There are no tables
+# to compare with until there are subnets (IPAM allocation pending).
+{{- if $routeTablesRender }}
+  {{- range $field, $byTable := dict "routes" $eff.routeTables.routes "defaultRoutes" $eff.routeTables.defaultRoutes }}
+    {{- range $key, $_ := $byTable }}
+      {{- if not (hasKey $routeTablesByKey $key) }}
+        {{- fail (printf "routeTables.%s: %q is not a route table of this Network (it has %s)" $field $key (keys $routeTablesByKey | sortAlpha | join ", ")) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
 {{- $routeTables := dict
   "render" $routeTablesRender
   "public" $publicRouteTables

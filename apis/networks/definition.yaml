@@ -669,6 +669,74 @@ spec:
                     additionalProperties:
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
+                  routes:
+                    type: object
+                    description: |
+                      Map of route table keys (as in externalNames) to the routes
+                      that table has next to the Network's default ones (public:
+                      the internet gateway; private: the NAT gateway and the
+                      egress-only gateway). A route to "0.0.0.0/0" or "::/0"
+                      replaces the default one of that table. Do not state routes
+                      AWS maintains: local and propagated ones, and the prefix
+                      list route of a gateway endpoint.
+                    maxProperties: 200
+                    additionalProperties:
+                      type: array
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys:
+                      - destination
+                      items:
+                        type: object
+                        required:
+                        - destination
+                        x-kubernetes-validations:
+                        - rule: "has(self.target) || has(self.forProvider)"
+                          message: a route needs a target, or a forProvider that states one.
+                        properties:
+                          destination:
+                            type: string
+                            description: |
+                              IPv4 CIDR, IPv6 CIDR or prefix list ID (pl-...),
+                              as AWS reports it. One route per destination.
+                            maxLength: 63
+                            pattern: "^(pl-[0-9a-z]+|[0-9]+([.][0-9]+){3}/[0-9]+|[0-9a-fA-F]*:[0-9a-fA-F:.]*/[0-9]+)$"
+                          target:
+                            type: string
+                            description: |
+                              ID of what the route points to: a transit gateway
+                              (tgw-), VPC peering connection (pcx-), VPC endpoint
+                              (vpce-), network interface (eni-), NAT gateway
+                              (nat-), internet, virtual private, egress-only,
+                              local or carrier gateway (igw-, vgw-, eigw-, lgw-,
+                              cagw-), or the ARN of a core network or an ODB
+                              network. For a resource whose ID is not known yet
+                              state its reference in forProvider instead, e.g.
+                              vpcEndpointIdRef.name.
+                            maxLength: 2048
+                            pattern: "^((tgw|pcx|vpce|eni|nat|igw|vgw|eigw|lgw|cagw)-[0-9a-z]+|arn:[a-z-]+:(networkmanager|odb):.+)$"
+                          externalName:
+                            type: string
+                            description: |
+                              External name of an existing route:
+                              "{route table ID}_{destination}", e.g.
+                              rtb-0123456789abcdef0_10.0.0.0/8. The provider
+                              derives the same when it is omitted.
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for this route's forProvider fields.
+                              Each key replaces the template's whole value for
+                              that key.
+                            x-kubernetes-preserve-unknown-fields: true
+                  defaultRoutes:
+                    type: object
+                    description: |
+                      Map of route table keys (as in externalNames) to whether the
+                      Network renders its default routes in that table. Omitted
+                      means true; false for a table without them, such as that
+                      of an isolated subnet.
+                    additionalProperties:
+                      type: boolean
 
               # Transit Gateway
               transitGateway:

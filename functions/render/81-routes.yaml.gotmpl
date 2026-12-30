@@ -1,0 +1,77 @@
+# code: language=yaml
+#
+# Routes (Step 8)
+# Creates the routes stated in routeTables.routes, next to the default routes
+# of 60 (internet gateway), 61 (egress-only gateway) and 70 (NAT gateway)
+# Depends on: $state.network.routeTables
+#
+# External name of a Route: provider-upjet-aws v2.11.0 config/externalname.go
+# route() (:3742) uses the annotation when there is one, else
+# <route table ID>_<destination>. It then reads the route by its table and
+# destination, so a route is found with or without the annotation.
+
+# The field of a Route each kind of target goes in, by the start of its ID.
+# All of the provider's targets (terraform-provider-aws vpc_route.go:42-54).
+{{- $targetFields := dict
+  "tgw" "transitGatewayId"
+  "pcx" "vpcPeeringConnectionId"
+  "vpce" "vpcEndpointId"
+  "eni" "networkInterfaceId"
+  "nat" "natGatewayId"
+  "eigw" "egressOnlyGatewayId"
+  "igw" "gatewayId"
+  "vgw" "gatewayId"
+  "lgw" "localGatewayId"
+  "cagw" "carrierGatewayId"
+}}
+
+{{- range $rt := concat $state.network.routeTables.public $state.network.routeTables.private }}
+{{- range $route := $rt.routes }}
+{{- $destinationField := "destinationCidrBlock" }}
+{{- if hasPrefix "pl-" $route.destination }}
+  {{- $destinationField = "destinationPrefixListId" }}
+{{- else if contains ":" $route.destination }}
+  {{- $destinationField = "destinationIpv6CidrBlock" }}
+{{- end }}
+{{- $target := $route.target | default "" }}
+{{- $targetField := get $targetFields (splitList "-" $target | first) }}
+{{- if contains ":networkmanager:" $target }}
+  {{- $targetField = "coreNetworkArn" }}
+{{- else if contains ":odb:" $target }}
+  {{- $targetField = "odbNetworkArn" }}
+{{- end }}
+{{- /* "." cannot be in a table's key, so table and destination stay apart. A name
+      has a letter or digit after it, so "::/0" becomes "0". "::/56" would end in
+      "---56": "up test run" splits what it reads at any "---", so that is "--". */}}
+{{- $slug := regexReplaceAll "[^a-z0-9]" (lower $route.destination) "-" | replace "---" "--" }}
+{{- $slug = regexReplaceAll "^-+" $slug "" }}
+{{- $routeName := printf "%s.%s" $rt.routePrefix $slug }}
+---
+apiVersion: ec2.aws.m.upbound.io/v1beta1
+kind: Route
+metadata:
+  name: {{ $state.network.name }}-{{ $routeName }}
+  annotations:
+    {{ setResourceNameAnnotation (printf "route-%s" $routeName) }}
+    {{- if $route.externalName }}
+    crossplane.io/external-name: {{ $route.externalName | quote }}
+    {{- end }}
+  labels: {{ $state.network.labels | toJson }}
+spec:
+  managementPolicies: {{ $state.network.routeTables.managementPolicies | toJson }}
+  forProvider:
+    region: {{ $state.network.region }}
+    routeTableIdRef:
+      name: {{ $rt.name | quote }}
+    {{ $destinationField }}: {{ $route.destination | quote }}
+    {{- if $target }}
+    {{ $targetField }}: {{ $target | quote }}
+    {{- end }}
+    {{- with $route.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
+  providerConfigRef:
+    name: {{ $state.network.providerConfig.name | quote }}
+    kind: {{ $state.network.providerConfig.kind }}
+{{- end }}
+{{- end }}

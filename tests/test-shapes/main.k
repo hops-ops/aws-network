@@ -159,4 +159,91 @@ _routeTables = [
     ])
 ]
 
-items = _routeTables
+# -----------------------------------------------------------------------------
+# routeTables.routes and routeTables.defaultRoutes
+# -----------------------------------------------------------------------------
+# One NAT gateway, an IPv6 block, a public table and the private tables a and db.
+_routed = lambda name: str, routeTables: any, assertions: [any] -> any {
+    _test(name, {
+        vpc = {cidr = "10.0.0.0/16", ipv6.amazonProvided.enabled = True}
+        subnets = [
+            _pub("a", "10.0.0.0/24")
+            {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20"}
+            {name = "db-a", availabilityZone = "a", cidr = "10.0.32.0/20", routeTable = "db"}
+        ]
+        nat.enabled = True
+        routeTables = routeTables
+    }, [], assertions)
+}
+_targets = {
+    "10.1.0.0/16" = ["transitGatewayId", "tgw-0123"]
+    "10.2.0.0/16" = ["vpcPeeringConnectionId", "pcx-0123"]
+    "10.3.0.0/16" = ["vpcEndpointId", "vpce-0123"]
+    "10.4.0.0/16" = ["networkInterfaceId", "eni-0123"]
+    "10.5.0.0/16" = ["natGatewayId", "nat-0123"]
+    "10.6.0.0/16" = ["gatewayId", "igw-0123"]
+    "10.7.0.0/16" = ["gatewayId", "vgw-0123"]
+    "10.8.0.0/16" = ["egressOnlyGatewayId", "eigw-0123"]
+    "10.9.0.0/16" = ["localGatewayId", "lgw-0123"]
+    "10.10.0.0/16" = ["carrierGatewayId", "cagw-0123"]
+    "10.11.0.0/16" = ["coreNetworkArn", "arn:aws:networkmanager::123456789012:core-network/core-network-0123"]
+    "10.12.0.0/16" = ["odbNetworkArn", "arn:aws:odb:us-east-2:123456789012:odb-network/odbnet_0123"]
+}
+
+_routes = [
+    # Each destination and target goes in its own field; the defaults stay.
+    _test("routes-observe-only", {
+        managementPolicies = _observe
+        subnets = [_pub("a", "10.0.0.0/24"), {name = "app-a", availabilityZone = "a", cidr = "10.0.16.0/20"}]
+        nat.enabled = True
+        routeTables = {
+            externalNames = {public = "rtb-0pub", "private-a" = "rtb-0a"}
+            routes = {
+                public = [{destination = "10.1.0.0/16", target = "pcx-0123", externalName = "rtb-0pub_10.1.0.0/16"}]
+                "private-a" = [
+                    {destination = "10.1.0.0/16", target = "tgw-0123", externalName = "rtb-0a_10.1.0.0/16"}
+                    {destination = "2600:1f16:def::/56", target = "tgw-0123", externalName = "rtb-0a_2600:1f16:def::/56"}
+                    {destination = "pl-0123", target = "vpce-0123", externalName = "rtb-0a_pl-0123"}
+                ]
+            }
+        }
+    }, [], [
+        _imported("Route", "net-public.10-1-0-0-16", "rtb-0pub_10.1.0.0/16", {routeTableIdRef.name = "net-public", destinationCidrBlock = "10.1.0.0/16", vpcPeeringConnectionId = "pcx-0123"})
+        _imported("Route", "net-rt-private-a.10-1-0-0-16", "rtb-0a_10.1.0.0/16", {routeTableIdRef.name = "net-private-rt-a", destinationCidrBlock = "10.1.0.0/16", transitGatewayId = "tgw-0123"})
+        _imported("Route", "net-rt-private-a.2600-1f16-def--56", "rtb-0a_2600:1f16:def::/56", {destinationIpv6CidrBlock = "2600:1f16:def::/56", transitGatewayId = "tgw-0123"} | _absent("destinationCidrBlock"))
+        _imported("Route", "net-rt-private-a.pl-0123", "rtb-0a_pl-0123", {destinationPrefixListId = "pl-0123", vpcEndpointId = "vpce-0123"} | _absent("destinationCidrBlock"))
+        _mr("Route", "net-public-default-ipv4", {gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-a-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _composed({Route = 6})
+    ])
+    # Region, route table, destination and exactly one target.
+    _routed("routes-every-target", {routes = {"private-db" = [{destination = d, target = t[1]} for d, t in _targets]}}, [
+        _mr("Route", "net-rt-private-db." + d.replace(".", "-").replace("/", "-"), {"${t[0]}" = t[1], "(length(keys(@)))" = 4}) for d, t in _targets
+    ] + [_composed({Route = 18})])
+    # A stated default destination replaces the Network's own, in that table only.
+    _routed("routes-replace-default", {routes = {
+        public = [{destination = "::/0", target = "vpce-0123"}]
+        "private-db" = [{destination = "0.0.0.0/0", target = "tgw-0123"}]
+    }}, [
+        _mr("Route", "net-public.0", {destinationIpv6CidrBlock = "::/0", vpcEndpointId = "vpce-0123"})
+        _mr("Route", "net-public-default-ipv4", {gatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-db.0-0-0-0-0", {destinationCidrBlock = "0.0.0.0/0", transitGatewayId = "tgw-0123"})
+        _mr("Route", "net-rt-private-db-default-ipv6", {egressOnlyGatewayIdRef.name = "net"})
+        _mr("Route", "net-rt-private-a-default-ipv4", {natGatewayIdRef.name = "net-nat-a"})
+        _mr("Route", "net-rt-private-a-default-ipv6", {egressOnlyGatewayIdRef.name = "net"})
+        _composed({Route = 6})
+    ])
+    # A table without default routes; an explicit true is the default.
+    _routed("routes-no-defaults", {defaultRoutes = {"private-db" = False, "private-a" = True}, routes = {"private-db" = [{destination = "10.1.0.0/16", target = "tgw-0123"}]}}, [
+        _mr("Route", "net-rt-private-db.10-1-0-0-16", {transitGatewayId = "tgw-0123"})
+        _mr("Route", "net-rt-private-a-default-ipv4", {})
+        _mr("Route", "net-rt-private-a-default-ipv6", {})
+        _composed({Route = 5})
+    ])
+    # A target that is a reference, for a resource without an ID yet.
+    _routed("routes-target-by-reference", {routes = {"private-a" = [{destination = "10.1.0.0/16", forProvider.networkInterfaceIdRef.name = "appliance"}]}}, [
+        _mr("Route", "net-rt-private-a.10-1-0-0-16", {destinationCidrBlock = "10.1.0.0/16", networkInterfaceIdRef.name = "appliance", "(length(keys(@)))" = 4})
+    ])
+]
+
+items = _routeTables + _routes

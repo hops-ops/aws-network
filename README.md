@@ -543,6 +543,7 @@ spec:
   | Flow log | `flowLogs.externalName` | `flowLogs.forProvider` |
   | Planning pool | `ipam.resourcePlanning.{ipv4\|ipv6}.externalName` | `ipam.resourcePlanning.{ipv4\|ipv6}.forProvider` |
   | Planning pool CIDR | `ipam.resourcePlanning.{ipv4\|ipv6}.cidrExternalName` | none |
+  | Route | `routeTables.routes.{table key}[].externalName` (`{route table ID}_{destination}`, optional) | `routeTables.routes.{table key}[].forProvider` |
   | Route table association | `routeTables.associationExternalNames.{subnet name}` | none (untagged) |
 
 - `mapPublicIpOnLaunch` follows the tier. A public subnet with it off, or a
@@ -551,9 +552,13 @@ spec:
   import states `transitGateway.externalName` and `flowLogs.externalName`.
   The attachment lists every private subnet unless
   `transitGateway.forProvider.subnetIdRefs` names the ones it is in.
-- Routes take no external name and no `forProvider`: a Network renders the
-  default routes only (public to the internet gateway, private to the NAT and
-  egress-only gateways).
+- A Network renders the default routes (public to the internet gateway, private
+  to the NAT and egress-only gateways). State every other static route in
+  `routeTables.routes.{table key}`; a stated `0.0.0.0/0` or `::/0` replaces that
+  table's default route, and `routeTables.defaultRoutes.{table key}: false` says
+  that a table has none. Leave out what AWS maintains: local routes, propagated
+  routes and the prefix list routes of gateway endpoints. See
+  `examples/networks/import-routes.yaml`.
 - `subnets[].routeTable` names the route table a subnet uses. Omitted, public
   subnets share one table (`public`) and private subnets one per zone
   (`private-{az}`). Give private subnets of several zones one key when they
@@ -667,7 +672,35 @@ gap in that subnet's egress.
 | `externalNames` | object | {} | Route table IDs to import, keyed `public`, `private-{az}` or `{tier}-{key}` |
 | `associationExternalNames` | object | {} | Association IDs to import, keyed by subnet name or `{tier}-{az}` |
 | `forProvider` | object | {} | Pass-through per route table, keyed like `externalNames` (`tags` is the complete tag set) |
+| `routes` | object | {} | Routes per route table, keyed like `externalNames`; see below |
+| `defaultRoutes` | object | {} | `false` per route table key for a table without the Network's default routes |
 | `managementPolicies` | []string | top-level | Management operations for route tables, associations and routes |
+
+A route has a `destination` (IPv4 CIDR, IPv6 CIDR or `pl-` prefix list) and a
+`target` (the ID or ARN; its form says which kind it is), plus `externalName`
+and `forProvider`:
+
+```yaml
+spec:
+  routeTables:
+    routes:
+      private-a:
+        - destination: "10.0.0.0/8"
+          target: tgw-0123456789abcdef0
+        - destination: pl-0123456789abcdef0
+          target: pcx-0123456789abcdef0
+        # A target this cluster manages and whose ID is not known yet.
+        - destination: "192.168.0.0/16"
+          forProvider:
+            networkInterfaceIdRef:
+              name: my-appliance
+    defaultRoutes:
+      private-db: false
+```
+
+Replacing a default route of a live network deletes one route and creates
+another to the same destination: that traffic is dropped in between, for up to
+one provider poll interval.
 
 ### spec.nat
 
