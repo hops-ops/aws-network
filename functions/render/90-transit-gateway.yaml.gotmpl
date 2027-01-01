@@ -13,22 +13,31 @@ metadata:
   name: {{ $state.network.name }}-tgw-attachment
   annotations:
     {{ setResourceNameAnnotation "tgw-attachment" }}
+    {{- if $state.network.tgw.externalName }}
+    crossplane.io/external-name: {{ $state.network.tgw.externalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
-  managementPolicies: {{ $state.network.managementPolicies | toJson }}
+  managementPolicies: {{ $state.network.tgw.managementPolicies | toJson }}
   forProvider:
     region: {{ $state.network.region }}
     transitGatewayId: {{ $state.network.tgw.id }}
     vpcIdRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
+    {{- /* An attachment cannot be in an IPv6-only subnet. */}}
     subnetIdRefs:
     {{- range $subnet := $state.network.subnets.private }}
-      - name: {{ $subnet.name }}
+    {{- if not $subnet.ipv6Native }}
+      - name: {{ $subnet.name | quote }}
+    {{- end }}
     {{- end }}
     tags:
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $state.network.tgw.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 
 # Usage: Delete Transit Gateway attachment before VPC
@@ -46,7 +55,7 @@ spec:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: VPC
     resourceRef:
-      name: {{ $state.network.name }}
+      name: {{ $state.network.name | quote }}
   by:
     apiVersion: ec2.aws.m.upbound.io/v1beta1
     kind: TransitGatewayVPCAttachment

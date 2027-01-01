@@ -163,6 +163,19 @@ spec:
                           externalName:
                             type: string
                             description: Existing IPv4 VPC resource-planning pool ID to import.
+                          cidrExternalName:
+                            type: string
+                            description: |
+                              External name of the VPC CIDR already provisioned
+                              to that pool, to import it: "<cidr>_<pool id>".
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for the IPv4 planning pool's forProvider
+                              fields. Each key replaces the template's whole value for
+                              that key: tags is the complete tag set (nothing is
+                              stamped; {} for no tags).
+                            x-kubernetes-preserve-unknown-fields: true
                       ipv6:
                         type: object
                         description: IPv6 VPC resource-planning pool configuration.
@@ -177,6 +190,19 @@ spec:
                           externalName:
                             type: string
                             description: Existing IPv6 VPC resource-planning pool ID to import.
+                          cidrExternalName:
+                            type: string
+                            description: |
+                              External name of the VPC CIDR already provisioned
+                              to that pool, to import it: "<cidr>_<pool id>".
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for the IPv6 planning pool's forProvider
+                              fields. Each key replaces the template's whole value for
+                              that key: tags is the complete tag set (nothing is
+                              stamped; {} for no tags).
+                            x-kubernetes-preserve-unknown-fields: true
                           publicIpSource:
                             type: string
                             description: Public IPv6 source inherited from the regional GUA pool.
@@ -249,6 +275,19 @@ spec:
                       Map of subnet keys to existing AWS subnet IDs for import.
                       Keys use pattern "{tier}-{az}" (e.g., "public-a", "private-b").
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of subnet keys ("{tier}-{az}", as in externalNames)
+                      to forProvider fields of that subnet. Each key inside
+                      replaces the template's whole value for that key: tags is
+                      the complete tag set of that one subnet (nothing is
+                      stamped; {} for no tags). mapPublicIpOnLaunch states the
+                      subnet's own setting; omitted, it is true for public
+                      subnets and false for private ones.
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
                   managementPolicies:
                     type: array
                     description: Management operations for layout subnets. Overrides top-level if set.
@@ -268,7 +307,10 @@ spec:
                 description: AWS region for all managed resources.
               tags:
                 type: object
-                description: Custom tags applied to all AWS resources. Merged with default tags (hops.ops.com.ai/managed, hops.ops.com.ai/<kind>).
+                description: |
+                  Custom tags applied to all AWS resources. Merged with default tags
+                  (hops.ops.com.ai/managed, hops.ops.com.ai/<kind>). A resource whose
+                  forProvider states tags gets exactly those instead.
                 additionalProperties:
                   type: string
                 x-kubernetes-preserve-unknown-fields: true
@@ -301,6 +343,56 @@ spec:
                     description: |
                       IPv4 CIDR block for the VPC (e.g., "10.1.0.0/16").
                       Optional when using networkAllocations.ipv4.
+                  secondaryCidrs:
+                    type: array
+                    description: |
+                      IPv4 ranges the VPC has next to cidr. A listed subnet may
+                      be in one of them: a new one is created once its range is
+                      associated. subnetLayout uses the primary range only.
+                      Management operations follow vpc.managementPolicies.
+                    maxItems: 50
+                    x-kubernetes-list-type: map
+                    x-kubernetes-list-map-keys:
+                    - name
+                    items:
+                      type: object
+                      required:
+                      - name
+                      x-kubernetes-validations:
+                      - rule: "has(self.cidr) || has(self.ipamPoolId)"
+                        message: a secondary range needs a cidr, or an ipamPoolId to allocate it from.
+                      properties:
+                        name:
+                          type: string
+                          description: |
+                            Key of this range; its resource is named
+                            "{network}-cidr-{name}".
+                          maxLength: 63
+                          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                        cidr:
+                          type: string
+                          description: |
+                            IPv4 CIDR block (e.g., "100.64.0.0/16"). Optional
+                            with ipamPoolId; an imported range states it however
+                            it was allocated.
+                          maxLength: 18
+                          pattern: "^[0-9]+([.][0-9]+){3}/[0-9]+$"
+                        externalName:
+                          type: string
+                          description: |
+                            CIDR association ID to adopt (e.g.,
+                            vpc-cidr-assoc-0123456789abcdef0). When set, Crossplane
+                            imports the existing association instead of creating a new one.
+                        ipamPoolId:
+                          type: string
+                          description: IPAM pool to allocate the range from.
+                        netmaskLength:
+                          type: integer
+                          description: |
+                            Size of the range to allocate from ipamPoolId. Omitted,
+                            the pool's default is used.
+                          minimum: 16
+                          maximum: 28
                   ipv6:
                     type: object
                     description: Optional IPv6 configuration for dual-stack.
@@ -335,7 +427,12 @@ spec:
                             default: false
                   forProvider:
                     type: object
-                    description: Pass-through for VPC forProvider fields.
+                    description: |
+                      Pass-through for VPC forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                      enableDnsHostnames and enableDnsSupport are true unless
+                      stated here.
                     x-kubernetes-preserve-unknown-fields: true
 
               # Subnet Configuration
@@ -350,6 +447,9 @@ spec:
                   required:
                   - name
                   - availabilityZone
+                  x-kubernetes-validations:
+                  - rule: "!(has(self.cidr) && has(self.ipv6) && has(self.ipv6.native) && self.ipv6.native)"
+                    message: an IPv6-only subnet (ipv6.native) has no cidr.
                   properties:
                     name:
                       type: string
@@ -375,7 +475,8 @@ spec:
                       type: string
                       description: |
                         IPv4 CIDR block for the subnet.
-                        Optional when using networkAllocations.ipv4.
+                        Optional when using networkAllocations.ipv4. A listed
+                        subnet with neither a cidr nor ipv6.native is not rendered.
                     availabilityZone:
                       type: string
                       description: Availability zone suffix (a, b, c) or full AZ name.
@@ -383,10 +484,40 @@ spec:
                       type: boolean
                       description: Whether this is a public subnet (maps public IP on launch).
                       default: false
+                    routeTable:
+                      type: string
+                      description: |
+                        Key of the route table this subnet uses. Subnets of one
+                        tier that state the same key share a table. Omitted, a
+                        private subnet uses its zone's table (the key is the
+                        zone suffix) and public subnets share one table.
+                        In the routeTables maps the table is "private-{key}" or
+                        "public-{key}".
+                        With HighlyAvailable NAT a private table uses the NAT
+                        gateway of the zone it is named after, else that of the
+                        first listed subnet that states the key.
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                     ipv6:
                       type: object
-                      description: Optional IPv6 configuration for this subnet.
+                      description: |
+                        Optional IPv6 configuration for this subnet. A subnet
+                        has one IPv6 /64: ulaCidr when set, else amazonProvidedCidr.
+                        It is rendered as written, so spell it the way EC2
+                        reports it (e.g. "2600:1f18:abc::/64", not "...:abc:0::/64").
+                      x-kubernetes-validations:
+                      - rule: "!has(self.native) || !self.native || has(self.ulaCidr) || has(self.amazonProvidedCidr)"
+                        message: an IPv6-only subnet (native) needs its /64 in ulaCidr or amazonProvidedCidr.
                       properties:
+                        native:
+                          type: boolean
+                          description: |
+                            Whether the subnet is IPv6-only (AWS: Ipv6Native). It
+                            has a /64 and no cidr, and AWS fixes this at creation.
+                            It never maps a public IPv4 address, holds a NAT
+                            gateway or is in the transit gateway attachment, and
+                            its route table has the Network's 0.0.0.0/0 route only
+                            if a subnet with a cidr uses that table too.
                         ulaCidr:
                           type: string
                           description: |
@@ -397,6 +528,21 @@ spec:
                           description: |
                             Amazon-provided IPv6 CIDR block for this subnet (/64).
                             Set after VPC gets Amazon-provided IPv6.
+                        assignAddressOnCreation:
+                          type: boolean
+                          description: |
+                            Whether network interfaces created in this subnet
+                            get an IPv6 address. Only used when a CIDR above is
+                            set; omitted means true.
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this subnet's forProvider fields. Each key
+                        replaces the template's whole value for that key: tags is the
+                        complete tag set (nothing is stamped; {} for no tags).
+                        mapPublicIpOnLaunch states the subnet's own setting;
+                        omitted, it follows public.
+                      x-kubernetes-preserve-unknown-fields: true
 
               # Internet Gateway
               internetGateway:
@@ -420,6 +566,13 @@ spec:
                       - Update
                       - Delete
                       - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for IGW forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
 
               # Egress-Only Internet Gateway (IPv6)
               egressOnlyInternetGateway:
@@ -443,6 +596,13 @@ spec:
                       - Update
                       - Delete
                       - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for EIGW forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
 
               # NAT Gateway Strategy
               nat:
@@ -507,12 +667,48 @@ spec:
                       Map of AZ suffix to existing EIP allocation IDs for import.
                       Keys are AZ suffixes (e.g., "a", "b", "c").
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of AZ suffix (as in externalNames) to forProvider
+                      fields of that NAT gateway. Each key inside replaces the
+                      template's whole value for that key: tags is the complete
+                      tag set of that one NAT gateway (nothing is stamped; {}
+                      for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  eipForProvider:
+                    type: object
+                    description: |
+                      Map of AZ suffix (as in eipExternalNames) to forProvider
+                      fields of that elastic IP. Each key inside replaces the
+                      template's whole value for that key: tags is the complete
+                      tag set of that one elastic IP (nothing is stamped; {}
+                      for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
 
               # Route Tables
               routeTables:
                 type: object
                 description: Route table configuration.
                 properties:
+                  additionalKeys:
+                    type: array
+                    description: |
+                      Keys of route tables the Network has whether or not a subnet
+                      uses them: "public", "public-{key}" or "private-{key}", as in
+                      externalNames. Such a table has no association, and its
+                      routes are the stated ones (see defaultRoutes). Listing a
+                      table that subnets use keeps it when the last one leaves.
+                    maxItems: 200
+                    x-kubernetes-list-type: set
+                    items:
+                      type: string
+                      maxLength: 71
+                      pattern: "^(public|(public|private)-[a-z0-9]([-a-z0-9]*[a-z0-9])?)$"
                   managementPolicies:
                     type: array
                     description: Management operations for route tables. Overrides top-level if set.
@@ -529,14 +725,100 @@ spec:
                     type: object
                     description: |
                       Map of route table keys to existing AWS route table IDs for import.
-                      Keys: "public" for public RT, "private-{az}" for private RTs.
+                      Keys: "public" for the shared public RT, "private-{az}" for
+                      private RTs, and "public-{key}" / "private-{key}" for a RT
+                      that subnets[].routeTable names or additionalKeys lists.
                     x-kubernetes-preserve-unknown-fields: true
                   associationExternalNames:
                     type: object
                     description: |
                       Map of subnet keys to existing route table association IDs for import.
-                      Keys use pattern "{tier}-{az}" (e.g., "public-a", "private-b").
+                      Keys are subnet names, falling back to the pattern
+                      "{tier}-{az}" (e.g., "public-a", "private-b"). Use subnet
+                      names when two listed subnets of one tier share a zone.
                     x-kubernetes-preserve-unknown-fields: true
+                  forProvider:
+                    type: object
+                    description: |
+                      Map of route table keys ("public", "private-{az}",
+                      "{tier}-{key}", as in externalNames) to forProvider fields
+                      of that route table.
+                      Each key inside replaces the template's whole value for
+                      that key: tags is the complete tag set of that one route
+                      table (nothing is stamped; {} for no tags).
+                    additionalProperties:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                  routes:
+                    type: object
+                    description: |
+                      Map of route table keys (as in externalNames) to the routes
+                      that table has next to the Network's default ones (public:
+                      the internet gateway; private: the NAT gateway and the
+                      egress-only gateway). A route to "0.0.0.0/0" or "::/0"
+                      replaces the default one of that table. Do not state routes
+                      AWS maintains: local and propagated ones, and the prefix
+                      list route of a gateway endpoint.
+                    maxProperties: 200
+                    additionalProperties:
+                      type: array
+                      x-kubernetes-list-type: map
+                      x-kubernetes-list-map-keys:
+                      - destination
+                      items:
+                        type: object
+                        required:
+                        - destination
+                        x-kubernetes-validations:
+                        - rule: "has(self.target) || has(self.forProvider)"
+                          message: a route needs a target, or a forProvider that states one.
+                        properties:
+                          destination:
+                            type: string
+                            description: |
+                              IPv4 CIDR, IPv6 CIDR or prefix list ID (pl-...),
+                              as AWS reports it. One route per destination.
+                            maxLength: 63
+                            pattern: "^(pl-[0-9a-z]+|[0-9]+([.][0-9]+){3}/[0-9]+|[0-9a-fA-F]*:[0-9a-fA-F:.]*/[0-9]+)$"
+                          target:
+                            type: string
+                            description: |
+                              ID of what the route points to: a transit gateway
+                              (tgw-), VPC peering connection (pcx-), VPC endpoint
+                              (vpce-), network interface (eni-), NAT gateway
+                              (nat-), internet, virtual private, egress-only,
+                              local or carrier gateway (igw-, vgw-, eigw-, lgw-,
+                              cagw-), or the ARN of a core network or an ODB
+                              network. For a resource whose ID is not known yet
+                              state its reference in forProvider instead, e.g.
+                              vpcEndpointIdRef.name.
+                            maxLength: 2048
+                            pattern: "^((tgw|pcx|vpce|eni|nat|igw|vgw|eigw|lgw|cagw)-[0-9a-z]+|arn:[a-z-]+:(networkmanager|odb):.+)$"
+                          externalName:
+                            type: string
+                            description: |
+                              External name of an existing route:
+                              "{route table ID}_{destination}", e.g.
+                              rtb-0123456789abcdef0_10.0.0.0/8. The provider
+                              derives the same when it is omitted.
+                          forProvider:
+                            type: object
+                            description: |
+                              Pass-through for this route's forProvider fields.
+                              Each key replaces the template's whole value for
+                              that key.
+                            x-kubernetes-preserve-unknown-fields: true
+                  defaultRoutes:
+                    type: object
+                    description: |
+                      Map of route table keys (as in externalNames) to whether the
+                      Network renders its default routes in that table. Omitted
+                      means true for a table that a subnet uses and false for one
+                      that only additionalKeys lists; a table that only IPv6-only
+                      subnets use has ::/0 and no 0.0.0.0/0. State false for a
+                      table without them, such as that of an isolated subnet.
+                    additionalProperties:
+                      type: boolean
 
               # Transit Gateway
               transitGateway:
@@ -547,6 +829,32 @@ spec:
                     type: boolean
                     description: Enable Transit Gateway attachment.
                     default: false
+                  externalName:
+                    type: string
+                    description: |
+                      Transit Gateway VPC attachment ID to adopt (e.g., tgw-attach-0123456789abcdef0).
+                      When set, Crossplane imports the existing attachment instead of creating a new one.
+                  managementPolicies:
+                    type: array
+                    description: Management operations for the attachment. Overrides top-level if set.
+                    items:
+                      type: string
+                      enum:
+                      - "*"
+                      - Create
+                      - Observe
+                      - Update
+                      - Delete
+                      - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for attachment forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                      subnetIdRefs lists every private subnet that is not
+                      IPv6-only unless stated here.
+                    x-kubernetes-preserve-unknown-fields: true
                   config:
                     type: object
                     properties:
@@ -567,6 +875,30 @@ spec:
                     type: boolean
                     description: Enable VPC Flow Logs.
                     default: false
+                  externalName:
+                    type: string
+                    description: |
+                      Flow log ID to adopt (e.g., fl-0123456789abcdef0).
+                      When set, Crossplane imports the existing flow log instead of creating a new one.
+                  managementPolicies:
+                    type: array
+                    description: Management operations for the flow log. Overrides top-level if set.
+                    items:
+                      type: string
+                      enum:
+                      - "*"
+                      - Create
+                      - Observe
+                      - Update
+                      - Delete
+                      - LateInitialize
+                  forProvider:
+                    type: object
+                    description: |
+                      Pass-through for flow log forProvider fields. Each key
+                      replaces the template's whole value for that key: tags is the
+                      complete tag set (nothing is stamped; {} for no tags).
+                    x-kubernetes-preserve-unknown-fields: true
                   config:
                     type: object
                     properties:
@@ -576,13 +908,18 @@ spec:
                         enum:
                         - cloudwatch
                         - s3
+                        - kinesis-data-firehose
                         default: cloudwatch
                       logDestinationArn:
                         type: string
-                        description: ARN of CloudWatch Logs group or S3 bucket.
+                        description: |
+                          ARN of CloudWatch Logs group, S3 bucket or Firehose
+                          delivery stream. No flow log is rendered without it.
                       iamRoleArn:
                         type: string
-                        description: IAM role ARN for CloudWatch delivery.
+                        description: |
+                          IAM role ARN for CloudWatch or cross-account Firehose
+                          delivery. Not used with s3.
                       trafficType:
                         type: string
                         description: Traffic type to capture.
@@ -591,6 +928,195 @@ spec:
                         - ACCEPT
                         - REJECT
                         default: ALL
+
+              # Additional Flow Logs
+              additionalFlowLogs:
+                type: array
+                description: |
+                  Flow logs of the VPC next to flowLogs, e.g. a second destination
+                  or traffic type. Each item is one flow log: there is no enabled.
+                maxItems: 50
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - name
+                items:
+                  type: object
+                  required:
+                  - name
+                  - config
+                  properties:
+                    name:
+                      type: string
+                      description: |
+                        Key of this flow log; its resource is named
+                        "{network}-flow-log-{name}".
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                    externalName:
+                      type: string
+                      description: |
+                        Flow log ID to adopt (e.g., fl-0123456789abcdef0).
+                        When set, Crossplane imports the existing flow log instead of creating a new one.
+                    managementPolicies:
+                      type: array
+                      description: Management operations for this flow log. Overrides top-level if set.
+                      items:
+                        type: string
+                        enum:
+                        - "*"
+                        - Create
+                        - Observe
+                        - Update
+                        - Delete
+                        - LateInitialize
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this flow log's forProvider fields, such
+                        as maxAggregationInterval (600 when omitted) and
+                        logFormat. Each key replaces the template's whole value
+                        for that key: tags is the complete tag set (nothing is
+                        stamped; {} for no tags).
+                      x-kubernetes-preserve-unknown-fields: true
+                    config:
+                      type: object
+                      required:
+                      - logDestinationArn
+                      properties:
+                        destination:
+                          type: string
+                          description: Log destination type.
+                          enum:
+                          - cloudwatch
+                          - s3
+                          - kinesis-data-firehose
+                          default: cloudwatch
+                        logDestinationArn:
+                          type: string
+                          description: |
+                            ARN of CloudWatch Logs group, S3 bucket or
+                            Firehose delivery stream.
+                          minLength: 1
+                        iamRoleArn:
+                          type: string
+                          description: |
+                            IAM role ARN for CloudWatch or cross-account
+                            Firehose delivery. Not used with s3.
+                        trafficType:
+                          type: string
+                          description: Traffic type to capture.
+                          enum:
+                          - ALL
+                          - ACCEPT
+                          - REJECT
+                          default: ALL
+
+              # VPC Endpoints
+              vpcEndpoints:
+                type: array
+                description: VPC endpoints of the Network.
+                maxItems: 200
+                x-kubernetes-list-type: map
+                x-kubernetes-list-map-keys:
+                - name
+                items:
+                  type: object
+                  required:
+                  - name
+                  - serviceName
+                  x-kubernetes-validations:
+                  - rule: "self.type == 'Gateway' || !has(self.routeTables)"
+                    message: only a Gateway endpoint has routeTables.
+                  - rule: "self.type != 'Gateway' || !(has(self.subnets) || has(self.securityGroupIds))"
+                    message: a Gateway endpoint has no subnets and no securityGroupIds.
+                  properties:
+                    name:
+                      type: string
+                      description: |
+                        Key of this endpoint; its resource is named
+                        "{network}-endpoint-{name}".
+                      maxLength: 63
+                      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+                    type:
+                      type: string
+                      description: Endpoint type.
+                      enum:
+                      - Gateway
+                      - Interface
+                      - GatewayLoadBalancer
+                      default: Gateway
+                    serviceName:
+                      type: string
+                      description: |
+                        Full service name as AWS reports it (e.g.,
+                        "com.amazonaws.us-east-2.s3").
+                    routeTables:
+                      type: array
+                      description: |
+                        Route tables a Gateway endpoint adds its prefix list
+                        route to, by key as in routeTables.externalNames
+                        ("public", "private-{az}", "{tier}-{key}").
+                      maxItems: 200
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                    subnets:
+                      type: array
+                      description: |
+                        Subnets the endpoint has a network interface in: names of
+                        listed subnets, or "{tier}-{az}" with subnetLayout.
+                      maxItems: 200
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                    securityGroupIds:
+                      type: array
+                      description: |
+                        Security groups of an Interface endpoint. They are
+                        associated after the endpoint is created, and AWS gives a
+                        new endpoint the VPC's default security group: remove that
+                        one yourself if the endpoint should not have it. The
+                        Network never replaces it (replaceDefaultAssociation is
+                        always false).
+                      maxItems: 50
+                      x-kubernetes-list-type: set
+                      items:
+                        type: string
+                        pattern: "^sg-[0-9a-z]+$"
+                    privateDnsEnabled:
+                      type: boolean
+                      description: |
+                        Whether the service's own DNS name resolves to an
+                        Interface endpoint inside the VPC. Omitted, a new
+                        endpoint has it off.
+                    externalName:
+                      type: string
+                      description: |
+                        VPC endpoint ID to adopt (e.g., vpce-0123456789abcdef0).
+                        When set, Crossplane imports the existing endpoint and its
+                        associations instead of creating new ones.
+                    managementPolicies:
+                      type: array
+                      description: |
+                        Management operations for this endpoint and its
+                        associations. Overrides top-level if set.
+                      items:
+                        type: string
+                        enum:
+                        - "*"
+                        - Create
+                        - Observe
+                        - Update
+                        - Delete
+                        - LateInitialize
+                    forProvider:
+                      type: object
+                      description: |
+                        Pass-through for this endpoint's forProvider fields, such
+                        as policy, ipAddressType and dnsOptions. Each key replaces
+                        the template's whole value for that key: tags is the
+                        complete tag set (nothing is stamped; {} for no tags).
+                      x-kubernetes-preserve-unknown-fields: true
 
           status:
             type: object
@@ -651,6 +1177,20 @@ spec:
                         type: string
                       ipv6AmazonProvided:
                         type: string
+                      ipv4Secondary:
+                        type: array
+                        description: The VPC's secondary IPv4 ranges.
+                        items:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                            id:
+                              type: string
+                              description: CIDR association ID.
+                            cidr:
+                              type: string
+                              description: The range, also when IPAM allocated it.
                   availabilityZones:
                     type: array
                     items:
@@ -739,5 +1279,16 @@ spec:
                     properties:
                       id:
                         type: string
+                      ready:
+                        type: boolean
                       state:
                         type: string
+                  vpcEndpoints:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        id:
+                          type: string

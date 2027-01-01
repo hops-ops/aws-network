@@ -20,6 +20,14 @@ EXAMPLES := \
     examples/networks/high-availability.yaml:: \
     examples/networks/single-az-nat.yaml:: \
     examples/networks/import-example.yaml:: \
+    examples/networks/import-observe-only.yaml:: \
+    examples/networks/import-route-table-keys.yaml:: \
+    examples/networks/import-routes.yaml:: \
+    examples/networks/import-flow-logs.yaml:: \
+    examples/networks/import-secondary-cidrs.yaml:: \
+    examples/networks/import-vpc-endpoints.yaml:: \
+    examples/networks/import-unused-route-tables.yaml:: \
+    examples/networks/import-ipv6-only-subnets.yaml:: \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/1 \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/2 \
     examples/networks/with-ipam.yaml::examples/test/mocks/observed-resources/with-ipam/steps/3 \

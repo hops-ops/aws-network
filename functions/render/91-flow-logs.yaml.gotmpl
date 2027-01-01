@@ -5,36 +5,42 @@
 # Depends on: $state.network
 #
 
-{{- if $state.network.flowLogs.render }}
+{{- range $flowLog := $state.network.flowLogs }}
+{{- $destination := $flowLog.config.destination }}
 ---
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: FlowLog
 metadata:
-  name: {{ $state.network.name }}-flow-log
+  name: {{ $state.network.name }}-{{ $flowLog.resourceName }}
   annotations:
-    {{ setResourceNameAnnotation "flow-log" }}
+    {{ setResourceNameAnnotation $flowLog.resourceName }}
+    {{- if $flowLog.externalName }}
+    crossplane.io/external-name: {{ $flowLog.externalName | quote }}
+    {{- end }}
   labels: {{ $state.network.labels | toJson }}
 spec:
-  managementPolicies: {{ $state.network.managementPolicies | toJson }}
+  managementPolicies: {{ $flowLog.managementPolicies | toJson }}
   forProvider:
     region: {{ $state.network.region }}
     vpcIdRef:
-      name: {{ $state.network.name }}
-    trafficType: {{ $state.network.flowLogs.trafficType }}
-    {{- if eq $state.network.flowLogs.destination "cloudwatch" }}
-    logDestinationType: cloud-watch-logs
-    logDestination: {{ $state.network.flowLogs.destinationArn }}
-    {{- if $state.network.flowLogs.iamRoleArn }}
-    iamRoleArn: {{ $state.network.flowLogs.iamRoleArn }}
-    {{- end }}
-    {{- else if eq $state.network.flowLogs.destination "s3" }}
-    logDestinationType: s3
-    logDestination: {{ $state.network.flowLogs.destinationArn }}
+      name: {{ $state.network.name | quote }}
+    trafficType: {{ $flowLog.config.trafficType }}
+    # s3 and kinesis-data-firehose are AWS's own names for those types.
+    logDestinationType: {{ ternary "cloud-watch-logs" $destination (eq $destination "cloudwatch") }}
+    logDestination: {{ $flowLog.config.logDestinationArn }}
+    {{- if and $flowLog.config.iamRoleArn (ne $destination "s3") }}
+    iamRoleArn: {{ $flowLog.config.iamRoleArn }}
     {{- end }}
     tags:
+      {{- /* Told apart by name; the first flow log has never had a Name tag. */}}
+      {{- if $flowLog.name }}
+      Name: {{ $state.network.name }}-{{ $flowLog.resourceName }}
+      {{- end }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $flowLog.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}
-

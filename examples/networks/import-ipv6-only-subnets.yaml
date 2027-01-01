@@ -1,0 +1,123 @@
+# Observe-Only Import: IPv6-Only Subnets
+# ======================================
+# ipv6.native says that a subnet is IPv6-only (AWS: Ipv6Native). It states its
+# /64 and no cidr, and has a route table and an association like any other:
+# - edge-a is public: its table has ::/0 through the internet gateway,
+# - pods-a is private: its table has ::/0 through the egress-only gateway, and a
+#   stated NAT64 route (64:ff9b::/96) for the IPv4 addresses DNS64 answers with.
+# Neither table has the Network's 0.0.0.0/0 route, because no subnet with a cidr
+# uses them. private-a has it, for the dual-stack subnet.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-ipv6-only-subnets
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.90.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    ipv6:
+      amazonProvided:
+        enabled: true
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-ipv6-only-subnets-public-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.90.0.0/24"
+    availabilityZone: a
+    public: true
+    ipv6:
+      amazonProvidedCidr: "2600:1f16:abc::/64"
+    forProvider:
+      tags: {}
+  - name: import-ipv6-only-subnets-edge-a
+    externalName: "subnet-0222222222222222a"
+    availabilityZone: a
+    public: true
+    routeTable: edge
+    ipv6:
+      native: true
+      amazonProvidedCidr: "2600:1f16:abc:1::/64"
+    forProvider:
+      enableResourceNameDnsAaaaRecordOnLaunch: true
+      privateDnsHostnameTypeOnLaunch: resource-name
+      tags: {}
+  - name: import-ipv6-only-subnets-private-a
+    externalName: "subnet-0333333333333333a"
+    cidr: "10.90.16.0/20"
+    availabilityZone: a
+    ipv6:
+      amazonProvidedCidr: "2600:1f16:abc:2::/64"
+    forProvider:
+      tags: {}
+  - name: import-ipv6-only-subnets-pods-a
+    externalName: "subnet-0444444444444444a"
+    availabilityZone: a
+    routeTable: pods
+    ipv6:
+      native: true
+      amazonProvidedCidr: "2600:1f16:abc:3::/64"
+    forProvider:
+      enableDns64: true
+      enableResourceNameDnsAaaaRecordOnLaunch: true
+      privateDnsHostnameTypeOnLaunch: resource-name
+      tags:
+        Name: pods-a
+
+  internetGateway:
+    externalName: "igw-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  egressOnlyInternetGateway:
+    externalName: "eigw-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  nat:
+    enabled: true
+    strategy: SingleAz
+    externalNames:
+      a: "nat-0123456789abcdef0"
+    eipExternalNames:
+      a: "eipalloc-0123456789abcdef0"
+    forProvider:
+      a:
+        tags: {}
+    eipForProvider:
+      a:
+        tags: {}
+
+  routeTables:
+    externalNames:
+      public: "rtb-0aaaaaaaaaaaaaaa0"
+      public-edge: "rtb-0bbbbbbbbbbbbbbb1"
+      private-a: "rtb-0ccccccccccccccc2"
+      private-pods: "rtb-0ddddddddddddddd3"
+    associationExternalNames:
+      import-ipv6-only-subnets-public-a: "rtbassoc-0aaaa11111111111a"
+      import-ipv6-only-subnets-edge-a: "rtbassoc-0bbbb22222222222a"
+      import-ipv6-only-subnets-private-a: "rtbassoc-0cccc33333333333a"
+      import-ipv6-only-subnets-pods-a: "rtbassoc-0dddd44444444444a"
+    forProvider:
+      public:
+        tags: {}
+      public-edge:
+        tags: {}
+      private-a:
+        tags: {}
+      private-pods:
+        tags: {}
+    routes:
+      private-pods:
+      - destination: "64:ff9b::/96"
+        target: "nat-0123456789abcdef0"
+        externalName: "rtb-0ddddddddddddddd3_64:ff9b::/96"

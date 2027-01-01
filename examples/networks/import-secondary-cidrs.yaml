@@ -1,0 +1,53 @@
+# Observe-Only Import: Secondary IPv4 Ranges
+# ==========================================
+# vpc.secondaryCidrs lists the IPv4 ranges a VPC has next to vpc.cidr, each with
+# the ID of its association. State the cidr of a range even when IPAM allocated
+# it: AWS does not report the pool. A subnet in one is listed like any other.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-secondary-cidrs
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.60.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    secondaryCidrs:
+    - name: pods
+      cidr: "100.64.0.0/16"
+      externalName: "vpc-cidr-assoc-0123456789abcdef0"
+    - name: burst
+      cidr: "10.61.0.0/20"
+      externalName: "vpc-cidr-assoc-0123456789abcdef1"
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-secondary-cidrs-nodes-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.60.0.0/20"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+  - name: import-secondary-cidrs-pods-a
+    externalName: "subnet-0222222222222222a"
+    cidr: "100.64.0.0/18"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+
+  routeTables:
+    externalNames:
+      private-a: "rtb-0aaaaaaaaaaaaaaa0"
+    associationExternalNames:
+      import-secondary-cidrs-nodes-a: "rtbassoc-0aaaa11111111111a"
+      import-secondary-cidrs-pods-a: "rtbassoc-0bbbb22222222222a"
+    forProvider:
+      private-a:
+        tags: {}

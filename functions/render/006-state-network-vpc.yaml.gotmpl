@@ -21,6 +21,26 @@
 # IPv6 VPC CIDR (from observed, regardless of source)
 {{- $vpcIpv6Cidr := $state.observed.vpc.ipv6Cidr }}
 
+# Secondary IPv4 ranges. The CIDR of one that IPAM allocates is known once it
+# is observed.
+{{- $secondaryCidrs := list }}
+{{- range $secondary := $eff.vpc.secondaryCidrs }}
+  {{- $resourceName := printf "vpc-cidr-%s" $secondary.name }}
+  {{- $secondaryObs := get $state.observed.vpcCidrs $resourceName | default (dict "ready" false "id" "" "cidr" "") }}
+  {{- $secondaryCidrs = append $secondaryCidrs (dict
+    "key" $secondary.name
+    "name" (printf "%s-cidr-%s" $state.network.name $secondary.name)
+    "resourceName" $resourceName
+    "externalName" ($secondary.externalName | default "")
+    "cidrSpec" ($secondary.cidr | default "")
+    "ipamPoolId" ($secondary.ipamPoolId | default "")
+    "netmaskLength" ($secondary.netmaskLength | default 0)
+    "cidr" ($secondary.cidr | default $secondaryObs.cidr)
+    "id" $secondaryObs.id
+    "ready" $secondaryObs.ready
+  ) }}
+{{- end }}
+
 # VPC always renders
 {{- $render := true }}
 
@@ -32,6 +52,7 @@
   "ready" $state.observed.vpc.ready
   "cidr" $vpcCidr
   "cidrSpec" $eff.vpc.cidr
+  "secondaryCidrs" $secondaryCidrs
   "ipv6Cidr" $vpcIpv6Cidr
   "externalName" $eff.vpc.externalName
   "managementPolicies" $eff.vpc.managementPolicies

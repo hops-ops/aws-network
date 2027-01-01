@@ -44,6 +44,18 @@
   {{- $cidrStatus = set $cidrStatus "ipv6AmazonProvided" ($obs.vpc.ipv6Cidr | default "Pending") }}
 {{- end }}
 
+{{- $secondaryCidrsStatus := list }}
+{{- range $secondary := $net.vpc.secondaryCidrs }}
+  {{- $secondaryCidrsStatus = append $secondaryCidrsStatus (dict
+    "name" $secondary.key
+    "id" ($secondary.id | default "Pending")
+    "cidr" ($secondary.cidr | default "Pending")
+  ) }}
+{{- end }}
+{{- if $secondaryCidrsStatus }}
+  {{- $cidrStatus = set $cidrStatus "ipv4Secondary" $secondaryCidrsStatus }}
+{{- end }}
+
 # Build availability zones list
 {{- $availabilityZonesStatus := list }}
 {{- range $az := $net.subnets.availabilityZones }}
@@ -60,8 +72,10 @@
       "name" $subnet.name
       "id" ($subnetObs.id | default "Pending")
       "availabilityZone" $subnet.az
-      "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending")
     }}
+    {{- if not $subnet.ipv6Native }}
+      {{- $subnetStatus = set $subnetStatus "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending") }}
+    {{- end }}
     {{- if $net.ipv6.enabled }}
       {{- $subnetStatus = set $subnetStatus "ipv6CidrBlock" ($subnetObs.ipv6Cidr | default "Pending") }}
     {{- end }}
@@ -78,8 +92,10 @@
       "name" $subnet.name
       "id" ($subnetObs.id | default "Pending")
       "availabilityZone" $subnet.az
-      "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending")
     }}
+    {{- if not $subnet.ipv6Native }}
+      {{- $subnetStatus = set $subnetStatus "ipv4CidrBlock" ($subnetObs.ipv4Cidr | default "Pending") }}
+    {{- end }}
     {{- if $net.ipv6.enabled }}
       {{- $subnetStatus = set $subnetStatus "ipv6CidrBlock" ($subnetObs.ipv6Cidr | default "Pending") }}
     {{- end }}
@@ -90,21 +106,29 @@
 
 # Build route tables status
 {{- $routeTablesStatus := dict }}
-{{- if $net.subnets.hasPublic }}
-  {{- $routeTablesStatus = set $routeTablesStatus "public" (list (dict
-    "name" $net.routeTables.publicRouteTableName
-    "id" ($obs.rt.public.id | default "Pending")
-  )) }}
-{{- end }}
-{{- if $net.subnets.hasPrivate }}
-  {{- $privateRtStatus := list }}
-  {{- range $rt := $net.routeTables.privateRouteTables }}
-    {{- $rtObs := get $obs.rt.private $rt.resourceName | default dict }}
-    {{- $privateRtStatus = append $privateRtStatus (dict
+{{- if $net.routeTables.public }}
+  {{- $publicRtStatus := list }}
+  {{- range $rt := $net.routeTables.public }}
+    {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
+    {{- $publicRtStatus = append $publicRtStatus (dict
       "name" $rt.name
       "id" ($rtObs.id | default "Pending")
-      "availabilityZone" (printf "%s%s" $net.region $rt.azSuffix)
     ) }}
+  {{- end }}
+  {{- $routeTablesStatus = set $routeTablesStatus "public" $publicRtStatus }}
+{{- end }}
+{{- if $net.routeTables.private }}
+  {{- $privateRtStatus := list }}
+  {{- range $rt := $net.routeTables.private }}
+    {{- $rtObs := get $obs.rt $rt.resourceName | default dict }}
+    {{- $rtStatus := dict
+      "name" $rt.name
+      "id" ($rtObs.id | default "Pending")
+    }}
+    {{- if $rt.azSuffix }}
+      {{- $rtStatus = set $rtStatus "availabilityZone" (printf "%s%s" $net.region $rt.azSuffix) }}
+    {{- end }}
+    {{- $privateRtStatus = append $privateRtStatus $rtStatus }}
   {{- end }}
   {{- $routeTablesStatus = set $routeTablesStatus "private" $privateRtStatus }}
 {{- end }}
@@ -143,6 +167,12 @@
   }}
 {{- end }}
 
+# Build VPC endpoints status
+{{- $vpcEndpointsStatus := list }}
+{{- range $endpoint := $net.vpcEndpoints }}
+  {{- $vpcEndpointsStatus = append $vpcEndpointsStatus (dict "name" $endpoint.key "id" ($endpoint.id | default "Pending")) }}
+{{- end }}
+
 # Assemble network status
 {{- $networkStatus := dict
   "name" $net.name
@@ -154,6 +184,9 @@
 
 {{- if or $net.subnets.hasPublic $net.subnets.hasPrivate }}
   {{- $networkStatus = set $networkStatus "subnets" $subnetsStatus }}
+{{- end }}
+
+{{- if $net.routeTables.render }}
   {{- $networkStatus = set $networkStatus "routeTables" $routeTablesStatus }}
 {{- end }}
 
@@ -171,6 +204,10 @@
 
 {{- if and $net.tgw.enabled $net.tgw.id }}
   {{- $networkStatus = set $networkStatus "transitGatewayAttachment" $tgwStatus }}
+{{- end }}
+
+{{- if $vpcEndpointsStatus }}
+  {{- $networkStatus = set $networkStatus "vpcEndpoints" $vpcEndpointsStatus }}
 {{- end }}
 
 # ==============================================================================

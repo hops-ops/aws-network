@@ -915,7 +915,7 @@ _items = [
     # Test: IPv6 ULA CIDR calculation with subnetLayout
     # ULA IPv6 is private addressing - only private subnets get ULA CIDRs
     # Public subnets should NOT have ULA IPv6 (they can have Amazon-provided)
-    # Template uses: printf "%s:%d::/64" (trimSuffix "::" $ipv6Base) $azIndex
+    # Each /64 is spelled as EC2 reports it: the zero run is compressed
     metav1alpha1.CompositionTest {
         metadata.name = "layout-ipv6-ula-private-only"
         spec = {
@@ -960,15 +960,15 @@ _items = [
                 }
             ]
             # Verify: ULA IPv6 only on private subnets, NOT on public
-            # Private subnets: sequential from index 0 with colon separator
-            # fd00:100:0:: -> trimSuffix = fd00:100:0 -> fd00:100:0:0::/64, fd00:100:0:1::/64
+            # Private subnets: sequential from index 0
+            # fd00:100:0::/56 -> fd00:100::/64 (not fd00:100:0:0::/64), fd00:100:0:1::/64
             assertResources = [
                 # Private subnets get ULA IPv6 CIDRs
                 {
                     apiVersion = "ec2.aws.m.upbound.io/v1beta1"
                     kind = "Subnet"
                     metadata.name = "test-layout-ipv6-private-a"
-                    spec.forProvider.ipv6CidrBlock = "fd00:100:0:0::/64"
+                    spec.forProvider.ipv6CidrBlock = "fd00:100::/64"
                 }
                 {
                     apiVersion = "ec2.aws.m.upbound.io/v1beta1"

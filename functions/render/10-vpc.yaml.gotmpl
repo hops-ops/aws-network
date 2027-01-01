@@ -10,7 +10,7 @@
 apiVersion: ec2.aws.m.upbound.io/v1beta1
 kind: VPC
 metadata:
-  name: {{ $state.network.name }}
+  name: {{ $state.network.name | quote }}
   annotations:
     {{ setResourceNameAnnotation "vpc" }}
     {{- if $state.network.vpc.externalName }}
@@ -21,8 +21,9 @@ spec:
   managementPolicies: {{ $state.network.vpc.managementPolicies | toJson }}
   forProvider:
     region: {{ $state.network.region }}
-    enableDnsHostnames: {{ $state.network.vpc.forProvider.enableDnsHostnames }}
-    enableDnsSupport: {{ $state.network.vpc.forProvider.enableDnsSupport }}
+    # DNS hostnames and support are on unless vpc.forProvider says otherwise.
+    enableDnsHostnames: true
+    enableDnsSupport: true
     {{- if $state.network.ipam.ipv4.enabled }}
     # Allocate IPv4 CIDR from IPAM pool
     ipv4IpamPoolId: {{ $state.network.ipam.ipv4.poolId }}
@@ -49,9 +50,12 @@ spec:
     assignGeneratedIpv6CidrBlock: true
     {{- end }}
     tags:
-      Name: {{ $state.network.name }}
+      Name: {{ $state.network.name | quote }}
       {{ $state.network.tags | toYaml | nindent 6 }}
+    {{- with $state.network.vpc.forProvider }}
+    {{ toYaml . | nindent 4 }}
+    {{- end }}
   providerConfigRef:
-    name: {{ $state.network.providerConfig.name }}
+    name: {{ $state.network.providerConfig.name | quote }}
     kind: {{ $state.network.providerConfig.kind }}
 {{- end }}

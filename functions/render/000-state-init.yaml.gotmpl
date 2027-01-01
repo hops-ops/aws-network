@@ -31,13 +31,20 @@
 {{- $labels := merge (dict) $defaults ($spec.labels | default dict) }}
 {{- $tags := merge (dict) $defaults ($spec.tags | default dict) }}
 
+# forProvider pass-through. Every tagged resource has one: `<resource>.forProvider`
+# where the spec names a single resource, and a map keyed like the neighbouring
+# externalNames map where it names several. Each key is rendered after the
+# template's own fields and replaces that field whole, so forProvider.tags is
+# the complete tag set of that one resource ({} for none): nothing is stamped.
+
 # VPC configuration
 {{- $vpcSpec := $spec.vpc | default dict }}
 {{- $vpc := dict
   "cidr" ($vpcSpec.cidr | default "")
+  "secondaryCidrs" ($vpcSpec.secondaryCidrs | default list)
   "externalName" ($vpcSpec.externalName | default "")
   "managementPolicies" ($vpcSpec.managementPolicies | default $managementPolicies)
-  "forProvider" (merge (dict "enableDnsHostnames" true "enableDnsSupport" true) ($vpcSpec.forProvider | default dict))
+  "forProvider" ($vpcSpec.forProvider | default dict)
 }}
 
 # IPv6 configuration
@@ -90,11 +97,15 @@
       "enabled" ($resourcePlanningIpv4Spec.enabled | default false)
       "scopeId" ($resourcePlanningIpv4Spec.scopeId | default "")
       "externalName" ($resourcePlanningIpv4Spec.externalName | default "")
+      "cidrExternalName" ($resourcePlanningIpv4Spec.cidrExternalName | default "")
+      "forProvider" ($resourcePlanningIpv4Spec.forProvider | default dict)
     )
     "ipv6" (dict
       "enabled" ($resourcePlanningIpv6Spec.enabled | default false)
       "scopeId" ($resourcePlanningIpv6Spec.scopeId | default "")
       "externalName" ($resourcePlanningIpv6Spec.externalName | default "")
+      "cidrExternalName" ($resourcePlanningIpv6Spec.cidrExternalName | default "")
+      "forProvider" ($resourcePlanningIpv6Spec.forProvider | default dict)
       "publicIpSource" ($resourcePlanningIpv6Spec.publicIpSource | default "amazon")
     )
   )
@@ -104,20 +115,30 @@
 {{- $layoutSpec := $spec.subnetLayout | default dict }}
 {{- $layoutPublicSpec := $layoutSpec.public | default dict }}
 {{- $layoutPrivateSpec := $layoutSpec.private | default dict }}
+# Tiers default to enabled; hasKey so an explicit false is honoured.
+{{- $layoutPublicEnabled := true }}
+{{- if hasKey $layoutPublicSpec "enabled" }}
+  {{- $layoutPublicEnabled = $layoutPublicSpec.enabled }}
+{{- end }}
+{{- $layoutPrivateEnabled := true }}
+{{- if hasKey $layoutPrivateSpec "enabled" }}
+  {{- $layoutPrivateEnabled = $layoutPrivateSpec.enabled }}
+{{- end }}
 {{- $subnetLayout := dict
   "ipv4PoolId" ($layoutSpec.ipv4PoolId | default "")
   "ipv6PoolId" ($layoutSpec.ipv6PoolId | default "")
   "ipv6NetmaskLength" ($layoutSpec.ipv6NetmaskLength | default 64)
   "availabilityZones" ($layoutSpec.availabilityZones | default (list "a" "b" "c"))
   "public" (dict
-    "enabled" ($layoutPublicSpec.enabled | default true)
+    "enabled" $layoutPublicEnabled
     "netmaskLength" ($layoutPublicSpec.netmaskLength | default 24)
   )
   "private" (dict
-    "enabled" ($layoutPrivateSpec.enabled | default true)
+    "enabled" $layoutPrivateEnabled
     "netmaskLength" ($layoutPrivateSpec.netmaskLength | default 20)
   )
   "externalNames" ($layoutSpec.externalNames | default dict)
+  "forProvider" ($layoutSpec.forProvider | default dict)
   "managementPolicies" ($layoutSpec.managementPolicies | default $managementPolicies)
 }}
 
@@ -129,6 +150,7 @@
 {{- $internetGateway := dict
   "externalName" ($igwSpec.externalName | default "")
   "managementPolicies" ($igwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($igwSpec.forProvider | default dict)
 }}
 
 # Egress-only internet gateway configuration
@@ -136,13 +158,18 @@
 {{- $egressOnlyInternetGateway := dict
   "externalName" ($eigwSpec.externalName | default "")
   "managementPolicies" ($eigwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($eigwSpec.forProvider | default dict)
 }}
 
 # Route tables configuration
 {{- $rtSpec := $spec.routeTables | default dict }}
 {{- $routeTables := dict
+  "additionalKeys" ($rtSpec.additionalKeys | default list)
   "externalNames" ($rtSpec.externalNames | default dict)
   "associationExternalNames" ($rtSpec.associationExternalNames | default dict)
+  "forProvider" ($rtSpec.forProvider | default dict)
+  "routes" ($rtSpec.routes | default dict)
+  "defaultRoutes" ($rtSpec.defaultRoutes | default dict)
   "managementPolicies" ($rtSpec.managementPolicies | default $managementPolicies)
 }}
 
@@ -155,32 +182,58 @@
   "additionalAzSuffixes" ($natSpec.additionalAzSuffixes | default list)
   "externalNames" ($natSpec.externalNames | default dict)
   "eipExternalNames" ($natSpec.eipExternalNames | default dict)
+  "forProvider" ($natSpec.forProvider | default dict)
+  "eipForProvider" ($natSpec.eipForProvider | default dict)
   "managementPolicies" ($natSpec.managementPolicies | default $managementPolicies)
 }}
 
-# Flow logs configuration
-{{- $flowLogsSpec := $spec.flowLogs | default dict }}
-{{- $flowLogsConfigSpec := $flowLogsSpec.config | default dict }}
-{{- $flowLogs := dict
-  "enabled" ($flowLogsSpec.enabled | default false)
-  "config" (dict
-    "destination" ($flowLogsConfigSpec.destination | default "cloudwatch")
-    "logDestinationArn" ($flowLogsConfigSpec.logDestinationArn | default "")
-    "iamRoleArn" ($flowLogsConfigSpec.iamRoleArn | default "")
-    "trafficType" ($flowLogsConfigSpec.trafficType | default "ALL")
-  )
-}}
+# Flow logs configuration: flowLogs first, then additionalFlowLogs. An
+# additional flow log is wanted because it is listed; it has no enabled.
+{{- $flowLogs := list }}
+{{- range $i, $flowLogSpec := concat (list ($spec.flowLogs | default dict)) ($spec.additionalFlowLogs | default list) }}
+  {{- $flowLogConfigSpec := $flowLogSpec.config | default dict }}
+  {{- $flowLogs = append $flowLogs (dict
+    "enabled" (or (gt $i 0) ($flowLogSpec.enabled | default false))
+    "name" ($flowLogSpec.name | default "")
+    "externalName" ($flowLogSpec.externalName | default "")
+    "managementPolicies" ($flowLogSpec.managementPolicies | default $managementPolicies)
+    "forProvider" ($flowLogSpec.forProvider | default dict)
+    "config" (dict
+      "destination" ($flowLogConfigSpec.destination | default "cloudwatch")
+      "logDestinationArn" ($flowLogConfigSpec.logDestinationArn | default "")
+      "iamRoleArn" ($flowLogConfigSpec.iamRoleArn | default "")
+      "trafficType" ($flowLogConfigSpec.trafficType | default "ALL")
+    )
+  ) }}
+{{- end }}
 
 # Transit gateway configuration
 {{- $tgwSpec := $spec.transitGateway | default dict }}
 {{- $tgwConfigSpec := $tgwSpec.config | default dict }}
 {{- $transitGateway := dict
   "enabled" ($tgwSpec.enabled | default false)
+  "externalName" ($tgwSpec.externalName | default "")
+  "managementPolicies" ($tgwSpec.managementPolicies | default $managementPolicies)
+  "forProvider" ($tgwSpec.forProvider | default dict)
   "config" (dict
     "tgwId" ($tgwConfigSpec.tgwId | default "")
     "routeTablePropagation" ($tgwConfigSpec.routeTablePropagation | default true)
   )
 }}
+
+# VPC endpoints
+{{- $vpcEndpoints := list }}
+{{- range $endpointSpec := $spec.vpcEndpoints | default list }}
+  {{- $vpcEndpoints = append $vpcEndpoints (merge (dict
+    "type" ($endpointSpec.type | default "Gateway")
+    "externalName" ($endpointSpec.externalName | default "")
+    "managementPolicies" ($endpointSpec.managementPolicies | default $managementPolicies)
+    "forProvider" ($endpointSpec.forProvider | default dict)
+    "routeTables" ($endpointSpec.routeTables | default list)
+    "subnets" ($endpointSpec.subnets | default list)
+    "securityGroupIds" ($endpointSpec.securityGroupIds | default list)
+  ) $endpointSpec) }}
+{{- end }}
 
 # ==============================================================================
 # Initialize $state namespace
@@ -206,6 +259,7 @@
       "nat" $nat
       "flowLogs" $flowLogs
       "transitGateway" $transitGateway
+      "vpcEndpoints" $vpcEndpoints
     )
   )
   "observed" (dict)

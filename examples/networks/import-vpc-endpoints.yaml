@@ -1,0 +1,75 @@
+# Observe-Only Import: VPC Endpoints
+# ==================================
+# vpcEndpoints lists a VPC's endpoints. A gateway endpoint names the route tables
+# it is associated with by key, an interface endpoint its subnets by name and its
+# security groups by ID. The associations need no names of their own: each is
+# found by the endpoint's ID and that of the table, subnet or group.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-vpc-endpoints
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.70.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-vpc-endpoints-private-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.70.0.0/20"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+  - name: import-vpc-endpoints-private-b
+    externalName: "subnet-0222222222222222b"
+    cidr: "10.70.16.0/20"
+    availabilityZone: b
+    forProvider:
+      tags: {}
+
+  routeTables:
+    externalNames:
+      private-a: "rtb-0aaaaaaaaaaaaaaa0"
+      private-b: "rtb-0bbbbbbbbbbbbbbb1"
+    associationExternalNames:
+      import-vpc-endpoints-private-a: "rtbassoc-0aaaa11111111111a"
+      import-vpc-endpoints-private-b: "rtbassoc-0bbbb22222222222b"
+    forProvider:
+      private-a:
+        tags: {}
+      private-b:
+        tags: {}
+
+  vpcEndpoints:
+  - name: s3
+    type: Gateway
+    serviceName: com.amazonaws.us-east-2.s3
+    externalName: "vpce-0123456789abcdef0"
+    routeTables:
+    - private-a
+    - private-b
+    forProvider:
+      tags:
+        Name: s3
+  - name: ecr-api
+    type: Interface
+    serviceName: com.amazonaws.us-east-2.ecr.api
+    externalName: "vpce-0123456789abcdef1"
+    subnets:
+    - import-vpc-endpoints-private-a
+    - import-vpc-endpoints-private-b
+    securityGroupIds:
+    - "sg-0123456789abcdef0"
+    privateDnsEnabled: true
+    forProvider:
+      ipAddressType: ipv4
+      tags: {}

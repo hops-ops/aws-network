@@ -1,0 +1,72 @@
+# Observe-Only Import: Route Tables No Subnet Uses
+# ================================================
+# routeTables.additionalKeys lists route tables that no subnet is associated
+# with. Their keys work like any other route table key, and they have no routes
+# but the stated ones:
+# - private-0ccccccccccccccc2 is left over and has only its local route,
+# - private-spare still routes to a transit gateway and is on the S3 endpoint,
+# - private-main is the VPC's main route table, which no subnet relies on.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-unused-route-tables
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.80.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-unused-route-tables-private-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.80.0.0/20"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+
+  routeTables:
+    additionalKeys:
+    - private-0ccccccccccccccc2
+    - private-spare
+    - private-main
+    externalNames:
+      private-a: "rtb-0aaaaaaaaaaaaaaa0"
+      private-0ccccccccccccccc2: "rtb-0ccccccccccccccc2"
+      private-spare: "rtb-0ddddddddddddddd3"
+      private-main: "rtb-0eeeeeeeeeeeeeee4"
+    associationExternalNames:
+      import-unused-route-tables-private-a: "rtbassoc-0aaaa11111111111a"
+    forProvider:
+      private-a:
+        tags: {}
+      private-0ccccccccccccccc2:
+        tags: {}
+      private-spare:
+        tags:
+          Name: spare
+      private-main:
+        tags: {}
+    routes:
+      private-spare:
+      - destination: "0.0.0.0/0"
+        target: "tgw-0123456789abcdef0"
+        externalName: "rtb-0ddddddddddddddd3_0.0.0.0/0"
+
+  vpcEndpoints:
+  - name: s3
+    type: Gateway
+    serviceName: com.amazonaws.us-east-2.s3
+    externalName: "vpce-0123456789abcdef0"
+    routeTables:
+    - private-a
+    - private-spare
+    forProvider:
+      tags: {}

@@ -39,7 +39,7 @@ status:
     {{- end }}
   {{- end }}
   network:
-    name: {{ $net.name }}
+    name: {{ $net.name | quote }}
     region: {{ $net.region }}
     vpcId: {{ $net.vpcId }}
     cidr:
@@ -53,6 +53,9 @@ status:
       {{- if $net.cidr.ipv6AmazonProvided }}
       ipv6AmazonProvided: {{ $net.cidr.ipv6AmazonProvided }}
       {{- end }}
+      {{- if $net.cidr.ipv4Secondary }}
+      ipv4Secondary: {{ $net.cidr.ipv4Secondary | toJson }}
+      {{- end }}
     {{- if $net.availabilityZones }}
     availabilityZones:
     {{- range $az := $net.availabilityZones }}
@@ -64,10 +67,12 @@ status:
       {{- if $net.subnets.public }}
       public:
       {{- range $subnet := $net.subnets.public }}
-        - name: {{ $subnet.name }}
+        - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
+          {{- if $subnet.ipv4CidrBlock }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
+          {{- end }}
           {{- if $subnet.ipv6CidrBlock }}
           ipv6CidrBlock: {{ $subnet.ipv6CidrBlock }}
           {{- end }}
@@ -76,10 +81,12 @@ status:
       {{- if $net.subnets.private }}
       private:
       {{- range $subnet := $net.subnets.private }}
-        - name: {{ $subnet.name }}
+        - name: {{ $subnet.name | quote }}
           id: {{ $subnet.id }}
           availabilityZone: {{ $subnet.availabilityZone }}
+          {{- if $subnet.ipv4CidrBlock }}
           ipv4CidrBlock: {{ $subnet.ipv4CidrBlock }}
+          {{- end }}
           {{- if $subnet.ipv6CidrBlock }}
           ipv6CidrBlock: {{ $subnet.ipv6CidrBlock }}
           {{- end }}
@@ -91,23 +98,25 @@ status:
       {{- if $net.routeTables.public }}
       public:
       {{- range $rt := $net.routeTables.public }}
-        - name: {{ $rt.name }}
+        - name: {{ $rt.name | quote }}
           id: {{ $rt.id }}
       {{- end }}
       {{- end }}
       {{- if $net.routeTables.private }}
       private:
       {{- range $rt := $net.routeTables.private }}
-        - name: {{ $rt.name }}
+        - name: {{ $rt.name | quote }}
           id: {{ $rt.id }}
+          {{- if $rt.availabilityZone }}
           availabilityZone: {{ $rt.availabilityZone }}
+          {{- end }}
       {{- end }}
       {{- end }}
     {{- end }}
     {{- if $net.natGateways }}
     natGateways:
     {{- range $natConfig := $net.natGateways }}
-      - name: {{ $natConfig.name }}
+      - name: {{ $natConfig.name | quote }}
         id: {{ $natConfig.id }}
         availabilityZone: {{ $natConfig.availabilityZone }}
     {{- end }}
@@ -124,4 +133,7 @@ status:
     transitGatewayAttachment:
       id: {{ $net.transitGatewayAttachment.id }}
       ready: {{ $net.transitGatewayAttachment.ready }}
+    {{- end }}
+    {{- if $net.vpcEndpoints }}
+    vpcEndpoints: {{ $net.vpcEndpoints | toJson }}
     {{- end }}

@@ -1,0 +1,96 @@
+# Observe-Only Import: Route Tables Shared Across Zones
+# ====================================================
+# subnets[].routeTable names the table a subnet uses, for the two shapes the
+# defaults (one public table, one private table per zone) cannot state:
+# - the application subnets of two zones share one private table, and
+# - the database subnet in zone a has a table of its own.
+# The public subnets state no key and keep the shared "public" table.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-route-table-keys
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.30.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    forProvider:
+      tags:
+        Name: shared-tables
+
+  subnets:
+  - name: import-route-table-keys-public-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.30.0.0/24"
+    availabilityZone: a
+    public: true
+    forProvider:
+      tags: {}
+  - name: import-route-table-keys-app-a
+    externalName: "subnet-0222222222222222a"
+    cidr: "10.30.16.0/20"
+    availabilityZone: a
+    routeTable: app
+    forProvider:
+      tags: {}
+  - name: import-route-table-keys-app-b
+    externalName: "subnet-0333333333333333b"
+    cidr: "10.30.32.0/20"
+    availabilityZone: b
+    routeTable: app
+    forProvider:
+      tags: {}
+  - name: import-route-table-keys-db-a
+    externalName: "subnet-0444444444444444a"
+    cidr: "10.30.48.0/24"
+    availabilityZone: a
+    routeTable: db
+    forProvider:
+      tags: {}
+
+  internetGateway:
+    externalName: "igw-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  # A table's key is "{tier}-{routeTable}".
+  routeTables:
+    externalNames:
+      public: "rtb-0aaaaaaaaaaaaaaa0"
+      private-app: "rtb-0bbbbbbbbbbbbbbb1"
+      private-db: "rtb-0ccccccccccccccc2"
+    associationExternalNames:
+      import-route-table-keys-public-a: "rtbassoc-0aaaa11111111111a"
+      import-route-table-keys-app-a: "rtbassoc-0bbbb22222222222a"
+      import-route-table-keys-app-b: "rtbassoc-0cccc33333333333b"
+      import-route-table-keys-db-a: "rtbassoc-0dddd44444444444a"
+    forProvider:
+      public:
+        tags: {}
+      private-app:
+        tags:
+          Name: app
+      private-db:
+        tags:
+          Name: db
+
+  # One NAT gateway; every private table's IPv4 default route uses it.
+  nat:
+    enabled: true
+    strategy: SingleAz
+    externalNames:
+      a: "nat-0ddddddddddddddd0"
+    eipExternalNames:
+      a: "eipalloc-0eeeeeeeeeeeeeee0"
+    forProvider:
+      a:
+        tags: {}
+    eipForProvider:
+      a:
+        tags: {}

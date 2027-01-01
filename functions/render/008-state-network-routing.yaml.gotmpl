@@ -1,6 +1,7 @@
 # code: language=yaml
 #
-# Set $state.network routing slices (igw, eigw, nat, routeTables, flowLogs, tgw)
+# Set $state.network routing slices (igw, eigw, nat, routeTables, flowLogs, tgw,
+# vpcEndpoints)
 # Depends on: 007-state-network-subnets.yaml.gotmpl ($state.network.subnets)
 #
 
@@ -14,6 +15,7 @@
   "render" $igwRender
   "externalName" $eff.internetGateway.externalName
   "managementPolicies" $eff.internetGateway.managementPolicies
+  "forProvider" $eff.internetGateway.forProvider
 }}
 {{- $state = set $state "network" (merge $state.network (dict "igw" $igw)) }}
 
@@ -25,6 +27,7 @@
   "render" $eigwRender
   "externalName" $eff.egressOnlyInternetGateway.externalName
   "managementPolicies" $eff.egressOnlyInternetGateway.managementPolicies
+  "forProvider" $eff.egressOnlyInternetGateway.forProvider
 }}
 {{- $state = set $state "network" (merge $state.network (dict "eigw" $eigw)) }}
 
@@ -39,14 +42,22 @@
   {{- $singleNatSuffix = index $state.network.subnets.availabilityZones 0 }}
 {{- end }}
 
+# An IPv6-only subnet cannot hold a NAT gateway.
+{{- $natSubnets := list }}
+{{- range $subnet := $state.network.subnets.public }}
+  {{- if not $subnet.ipv6Native }}
+    {{- $natSubnets = append $natSubnets $subnet }}
+  {{- end }}
+{{- end }}
+
 {{- if and $natDesired (eq $natStrategyUpper "SINGLEAZ") (or (ne $eff.nat.singleAzSuffix "") (gt (len $eff.nat.additionalAzSuffixes) 0)) }}
   {{- $publicAzs := list }}
-  {{- range $subnet := $state.network.subnets.public }}
+  {{- range $subnet := $natSubnets }}
     {{- $publicAzs = append $publicAzs $subnet.azSuffix }}
   {{- end }}
   {{- range $suffix := concat (list $singleNatSuffix) $eff.nat.additionalAzSuffixes }}
     {{- if not (has $suffix $publicAzs) }}
-      {{- fail (printf "NAT AZ suffix %q must identify a configured public subnet" $suffix) }}
+      {{- fail (printf "NAT AZ suffix %q must identify a configured public subnet that has an IPv4 range" $suffix) }}
     {{- end }}
   {{- end }}
 {{- end }}
@@ -55,7 +66,7 @@
 {{- $natConfigsByAz := dict }}
 
 {{- if $natDesired }}
-  {{- range $subnet := $state.network.subnets.public }}
+  {{- range $subnet := $natSubnets }}
     {{- $azSuffix := $subnet.azSuffix }}
 
     # Determine if this AZ needs a NAT
@@ -94,51 +105,140 @@
   "singleNatSuffix" $singleNatSuffix
   "externalNames" $eff.nat.externalNames
   "eipExternalNames" $eff.nat.eipExternalNames
+  "forProvider" $eff.nat.forProvider
+  "eipForProvider" $eff.nat.eipForProvider
   "managementPolicies" $eff.nat.managementPolicies
 }}
 {{- $state = set $state "network" (merge $state.network (dict "nat" $nat)) }}
 
 # ==============================================================================
-# Private Route Table Configuration
+# Route Table Configuration
 # ==============================================================================
-{{- $privateRtByAz := dict }}
+# One table per key a tier's subnets name (subnets[].routeTable). Unnamed, the
+# public subnets share one table and each private subnet uses its zone's.
+# A table's key in routeTables.externalNames and forProvider is "public",
+# "public-<key>" or "private-<key>".
+#
+# routeTables.additionalKeys lists tables by that key whether or not a subnet
+# uses them. Each goes through the loops below as a subnet would, after the
+# subnets: a listed table that a subnet uses is that subnet's table, and keeps
+# its resource when its first subnet comes or its last one goes.
+{{- $routeTablesByKey := dict }}
+{{- $publicRouteTables := list }}
 {{- $privateRouteTables := list }}
+{{- $additionalPublic := list }}
+{{- $additionalPrivate := list }}
+{{- range $key := $eff.routeTables.additionalKeys }}
+  {{- if hasPrefix "private-" $key }}
+    {{- $additionalPrivate = append $additionalPrivate (dict "routeTable" (trimPrefix "private-" $key) "azSuffix" "" "unused" true) }}
+  {{- else }}
+    {{- $additionalPublic = append $additionalPublic (dict "routeTable" (trimPrefix "public" $key | trimPrefix "-") "unused" true) }}
+  {{- end }}
+{{- end }}
 
-{{- range $subnet := $state.network.subnets.private }}
+{{- range $subnet := concat $state.network.subnets.public $additionalPublic }}
+  {{- $rt := dict "key" "public" "name" (printf "%s-public" $state.network.name) "resourceName" "rt-public" "routePrefix" "public" }}
+  {{- with $subnet.routeTable }}
+    {{- $resourceName := printf "rt-public-%s" . }}
+    {{- $rt = dict "key" (printf "public-%s" .) "name" (printf "%s-public-rt-%s" $state.network.name .) "resourceName" $resourceName "routePrefix" $resourceName }}
+  {{- end }}
+  {{- $_ := set $rt "labels" (merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "public")) }}
+  {{- $_ := set $rt "unused" (hasKey $subnet "unused") }}
+  {{- $_ := set $subnet "routeTableKey" $rt.key }}
+  {{- if not (hasKey $routeTablesByKey $rt.key) }}
+    {{- $publicRouteTables = append $publicRouteTables $rt }}
+    {{- $_ := set $routeTablesByKey $rt.key $rt }}
+  {{- end }}
+{{- end }}
+
+{{- range $subnet := concat $state.network.subnets.private $additionalPrivate }}
+  {{- $tableKey := $subnet.routeTable | default $subnet.azSuffix }}
+  # A table's zone decides which NAT gateway it uses: the zone it is named
+  # after, else that of the first listed subnet that names it, else none.
   {{- $azSuffix := $subnet.azSuffix }}
-  {{- if not (hasKey $privateRtByAz $azSuffix) }}
-    {{- $rtName := printf "%s-private-rt-%s" $state.network.name $azSuffix }}
-    {{- $rtConfig := dict
-      "name" $rtName
-      "resourceName" (printf "rt-private-%s" $azSuffix)
-      "azSuffix" $azSuffix
-    }}
-    {{- $privateRouteTables = append $privateRouteTables $rtConfig }}
-    {{- $_ := set $privateRtByAz $azSuffix $rtConfig }}
+  {{- if has $tableKey $state.network.subnets.availabilityZones }}
+    {{- $azSuffix = $tableKey }}
+  {{- end }}
+  {{- $labels := merge (dict) $state.network.labels (dict "hops.ops.com.ai/tier" "private") }}
+  {{- if $azSuffix }}
+    {{- $labels = merge $labels (dict "hops.ops.com.ai/az" $azSuffix) }}
+  {{- end }}
+  {{- $resourceName := printf "rt-private-%s" $tableKey }}
+  {{- $rt := dict
+    "key" (printf "private-%s" $tableKey)
+    "name" (printf "%s-private-rt-%s" $state.network.name $tableKey)
+    "resourceName" $resourceName
+    "routePrefix" $resourceName
+    "azSuffix" $azSuffix
+    "labels" $labels
+    "unused" (hasKey $subnet "unused")
+  }}
+  {{- $_ := set $subnet "routeTableKey" $rt.key }}
+  {{- if not (hasKey $routeTablesByKey $rt.key) }}
+    {{- $targetNatAz := $azSuffix }}
+    {{- if eq $natStrategyUpper "SINGLEAZ" }}
+      {{- $targetNatAz = $singleNatSuffix }}
+    {{- end }}
+    {{- $_ := set $rt "natGateway" (get $natConfigsByAz $targetNatAz) }}
+    {{- $privateRouteTables = append $privateRouteTables $rt }}
+    {{- $_ := set $routeTablesByKey $rt.key $rt }}
   {{- end }}
 {{- end }}
 
-# Map NAT gateways to private route tables
-{{- range $i, $rt := $privateRouteTables }}
-  {{- $azSuffix := $rt.azSuffix }}
-  {{- $targetNatAz := $azSuffix }}
-  {{- if eq $natStrategyUpper "SINGLEAZ" }}
-    {{- $targetNatAz = $singleNatSuffix }}
-  {{- end }}
-  {{- $natConfig := get $natConfigsByAz $targetNatAz }}
-  {{- if $natConfig }}
-    {{- $_ := set $rt "natGateway" $natConfig }}
+# The tables that a subnet with an IPv4 range uses.
+{{- $ipv4Tables := dict }}
+{{- range $subnet := concat $state.network.subnets.public $state.network.subnets.private }}
+  {{- if not $subnet.ipv6Native }}
+    {{- $_ := set $ipv4Tables $subnet.routeTableKey true }}
   {{- end }}
 {{- end }}
 
-{{- $routeTablesRender := or $state.network.subnets.hasPublic $state.network.subnets.hasPrivate }}
+# A route table has one route per destination, so a default route is rendered
+# only where the table keeps them (defaultRoutes; omitted, a table that a subnet
+# uses does, the IPv4 one only if a subnet with an IPv4 range uses it) and no
+# route in routeTables.routes has that destination.
+{{- range $key, $rt := $routeTablesByKey }}
+  {{- $routes := get $eff.routeTables.routes $key | default list }}
+  {{- $defaultIpv4 := hasKey $ipv4Tables $key }}
+  {{- $defaultIpv6 := not $rt.unused }}
+  {{- if hasKey $eff.routeTables.defaultRoutes $key }}
+    {{- $defaultIpv4 = get $eff.routeTables.defaultRoutes $key }}
+    {{- $defaultIpv6 = $defaultIpv4 }}
+  {{- end }}
+  {{- range $route := $routes }}
+    {{- if eq $route.destination "0.0.0.0/0" }}
+      {{- $defaultIpv4 = false }}
+    {{- else if regexMatch "^[0:]+/0$" $route.destination }}
+      {{- $defaultIpv6 = false }}
+    {{- end }}
+  {{- end }}
+  {{- $_ := set $rt "routes" $routes }}
+  {{- $_ := set $rt "defaultIpv4" $defaultIpv4 }}
+  {{- $_ := set $rt "defaultIpv6" $defaultIpv6 }}
+{{- end }}
+
+# A key no table has would drop its routes without a word. A layout's tables are
+# not known until its subnets are (IPAM allocation pending).
+{{- $layoutHasSubnets := or $eff.subnetLayout.public.enabled $eff.subnetLayout.private.enabled }}
+{{- $subnetsPending := and $state.network.mode.layout $layoutHasSubnets (not $state.network.subnets.render) }}
+{{- if not $subnetsPending }}
+  {{- range $field, $byTable := dict "routes" $eff.routeTables.routes "defaultRoutes" $eff.routeTables.defaultRoutes }}
+    {{- range $key, $_ := $byTable }}
+      {{- if not (hasKey $routeTablesByKey $key) }}
+        {{- fail (printf "routeTables.%s: %q is not a route table of this Network (it has %s)" $field $key (keys $routeTablesByKey | sortAlpha | join ", ")) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
 {{- $routeTables := dict
-  "render" $routeTablesRender
-  "publicRouteTableName" (printf "%s-public" $state.network.name)
-  "privateRouteTables" $privateRouteTables
-  "privateRtByAz" $privateRtByAz
+  "render" (gt (len $routeTablesByKey) 0)
+  "public" $publicRouteTables
+  "private" $privateRouteTables
+  "byKey" $routeTablesByKey
   "externalNames" $eff.routeTables.externalNames
   "associationExternalNames" $eff.routeTables.associationExternalNames
+  "forProvider" $eff.routeTables.forProvider
   "managementPolicies" $eff.routeTables.managementPolicies
 }}
 {{- $state = set $state "network" (merge $state.network (dict "routeTables" $routeTables)) }}
@@ -146,15 +246,16 @@
 # ==============================================================================
 # Flow Logs Configuration
 # ==============================================================================
-{{- $flowLogsRender := and $eff.flowLogs.enabled (ne $eff.flowLogs.config.logDestinationArn "") }}
-{{- $flowLogs := dict
-  "render" $flowLogsRender
-  "enabled" $eff.flowLogs.enabled
-  "destination" $eff.flowLogs.config.destination
-  "destinationArn" $eff.flowLogs.config.logDestinationArn
-  "iamRoleArn" $eff.flowLogs.config.iamRoleArn
-  "trafficType" $eff.flowLogs.config.trafficType
-}}
+{{- $flowLogs := list }}
+{{- range $flowLog := $eff.flowLogs }}
+  {{- if and $flowLog.enabled (ne $flowLog.config.logDestinationArn "") }}
+    {{- $resourceName := "flow-log" }}
+    {{- if $flowLog.name }}
+      {{- $resourceName = printf "flow-log-%s" $flowLog.name }}
+    {{- end }}
+    {{- $flowLogs = append $flowLogs (merge (dict "resourceName" $resourceName) $flowLog) }}
+  {{- end }}
+{{- end }}
 {{- $state = set $state "network" (merge $state.network (dict "flowLogs" $flowLogs)) }}
 
 # ==============================================================================
@@ -166,6 +267,97 @@
   "enabled" $eff.transitGateway.enabled
   "id" $eff.transitGateway.config.tgwId
   "routeTablePropagation" $eff.transitGateway.config.routeTablePropagation
+  "externalName" $eff.transitGateway.externalName
+  "managementPolicies" $eff.transitGateway.managementPolicies
+  "forProvider" $eff.transitGateway.forProvider
 }}
 {{- $state = set $state "network" (merge $state.network (dict "tgw" $tgw)) }}
 
+# ==============================================================================
+# VPC Endpoints Configuration
+# ==============================================================================
+# The provider keeps an endpoint's route tables, subnets and security groups
+# out of the VPCEndpoint: each is an association resource of its own.
+{{- $subnetsByKey := dict }}
+{{- range $subnet := concat $state.network.subnets.public $state.network.subnets.private }}
+  {{- $_ := set $subnetsByKey (trimPrefix "subnet-" $subnet.resourceName) $subnet }}
+{{- end }}
+
+{{- $vpcEndpoints := list }}
+{{- range $endpoint := $eff.vpcEndpoints }}
+  {{- $endpointName := printf "%s-endpoint-%s" $state.network.name $endpoint.name }}
+  {{- $endpointResourceName := printf "vpc-endpoint-%s" $endpoint.name }}
+
+  # An unknown key would drop the association without a word. A layout's tables
+  # and subnets are not known at first (IPAM allocation pending).
+  {{- $associations := list }}
+  {{- range $key := $endpoint.routeTables }}
+    {{- if hasKey $routeTablesByKey $key }}
+      {{- $rt := get $routeTablesByKey $key }}
+      {{- $associations = append $associations (dict
+        "kind" "VPCEndpointRouteTableAssociation"
+        "key" (printf "rt.%s" $key)
+        "childKey" $key
+        "fields" (dict "routeTableIdRef" (dict "name" $rt.name))
+        "childExternalName" (get $eff.routeTables.externalNames $key | default "")
+        "parent" (dict "kind" "RouteTable" "name" $rt.name "resourceName" $rt.resourceName)
+        "parentReady" (get $state.observed.rt $rt.resourceName | default dict).ready
+      ) }}
+    {{- else if not $subnetsPending }}
+      {{- fail (printf "vpcEndpoints[%s].routeTables: %q is not a route table of this Network (it has %s)" $endpoint.name $key (keys $routeTablesByKey | sortAlpha | join ", ")) }}
+    {{- end }}
+  {{- end }}
+  {{- range $key := $endpoint.subnets }}
+    {{- if hasKey $subnetsByKey $key }}
+      {{- $subnet := get $subnetsByKey $key }}
+      {{- $associations = append $associations (dict
+        "kind" "VPCEndpointSubnetAssociation"
+        "key" (printf "subnet.%s" $key)
+        "childKey" $key
+        "fields" (dict "subnetIdRef" (dict "name" $subnet.name))
+        "childExternalName" $subnet.externalName
+        "parent" (dict "kind" "Subnet" "name" $subnet.name "resourceName" $subnet.resourceName)
+        "parentReady" (get $state.observed.subnets $subnet.resourceName | default dict).ready
+      ) }}
+    {{- else if not $subnetsPending }}
+      {{- fail (printf "vpcEndpoints[%s].subnets: %q is not a subnet of this Network (it has %s)" $endpoint.name $key (keys $subnetsByKey | sortAlpha | join ", ")) }}
+    {{- end }}
+  {{- end }}
+  # replaceDefaultAssociation is always stated: AWS does not report it, so an
+  # import that leaves it out has no value for it, and the provider plans its
+  # default (false) as a change that needs a replacement and refuses to make it.
+  {{- range $id := $endpoint.securityGroupIds }}
+    {{- $associations = append $associations (dict
+      "kind" "VPCEndpointSecurityGroupAssociation"
+      "key" (printf "sg.%s" $id)
+      "childKey" $id
+      "fields" (dict "securityGroupId" $id "replaceDefaultAssociation" false)
+      "childExternalName" $id
+    ) }}
+  {{- end }}
+
+  # An association's external name is <endpoint ID>/<associated ID>. One that
+  # is observed keeps the name it has: the provider names a security group
+  # association it created itself differently, and would change it back.
+  {{- range $association := $associations }}
+    {{- $resourceName := printf "%s.%s" $endpointResourceName $association.key }}
+    {{- $externalName := "" }}
+    {{- if and $endpoint.externalName $association.childExternalName }}
+      {{- $externalName = (get $state.observed.vpcEndpoints $resourceName | default dict).externalName | default (printf "%s/%s" $endpoint.externalName $association.childExternalName) }}
+    {{- end }}
+    {{- $_ := set $association "name" (printf "%s.%s" $endpointName $association.childKey) }}
+    {{- $_ := set $association "resourceName" $resourceName }}
+    {{- $_ := set $association "externalName" $externalName }}
+  {{- end }}
+
+  {{- $endpointObs := get $state.observed.vpcEndpoints $endpointResourceName | default dict }}
+  {{- $vpcEndpoints = append $vpcEndpoints (merge (dict
+    "key" $endpoint.name
+    "name" $endpointName
+    "resourceName" $endpointResourceName
+    "associations" $associations
+    "id" ($endpointObs.id | default "")
+    "ready" ($endpointObs.ready | default false)
+  ) $endpoint) }}
+{{- end }}
+{{- $state = set $state "network" (merge $state.network (dict "vpcEndpoints" $vpcEndpoints)) }}

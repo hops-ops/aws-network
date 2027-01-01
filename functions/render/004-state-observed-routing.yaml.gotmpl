@@ -8,40 +8,24 @@
 {{- $readiness := $state.observed._readiness }}
 
 # ==============================================================================
-# Public Route Table Observations
+# Route Table Observations
+# Build a map of route table observations by scanning for rt-* resources
 # ==============================================================================
-{{- $publicRtEntry := get $raw "rt-public" | default dict }}
-{{- $publicRtResource := $publicRtEntry.resource | default dict }}
-{{- $publicRtStatus := $publicRtResource.status | default dict }}
-{{- $publicRtAtProvider := $publicRtStatus.atProvider | default dict }}
-
-{{- $publicRouteTable := dict
-  "ready" (get $readiness "rt-public" | default false)
-  "id" ($publicRtAtProvider.id | default "")
-}}
-
-# ==============================================================================
-# Private Route Table Observations
-# Build a map of private route table observations by scanning for rt-private-* resources
-# ==============================================================================
-{{- $privateRouteTables := dict }}
+{{- $routeTables := dict }}
 
 {{- range $name, $entry := $raw }}
-  {{- if hasPrefix "rt-private-" $name }}
+  {{- if hasPrefix "rt-" $name }}
     {{- $rtResource := $entry.resource | default dict }}
     {{- $rtStatus := $rtResource.status | default dict }}
     {{- $rtAtProvider := $rtStatus.atProvider | default dict }}
-    {{- $privateRouteTables = merge $privateRouteTables (dict $name (dict
+    {{- $routeTables = merge $routeTables (dict $name (dict
       "ready" (get $readiness $name | default false)
       "id" ($rtAtProvider.id | default "")
     )) }}
   {{- end }}
 {{- end }}
 
-{{- $state = set $state "observed" (merge $state.observed (dict "rt" (dict
-  "public" $publicRouteTable
-  "private" $privateRouteTables
-))) }}
+{{- $state = set $state "observed" (merge $state.observed (dict "rt" $routeTables)) }}
 
 # ==============================================================================
 # Transit Gateway Attachment Observations
@@ -60,3 +44,25 @@
   "vpcId" ($tgwAtProvider.vpcId | default "")
 ))) }}
 
+# ==============================================================================
+# VPC Endpoint Observations
+# Build a map of observations by scanning for vpc-endpoint-* resources: the
+# endpoints and their associations
+# ==============================================================================
+{{- $vpcEndpoints := dict }}
+
+{{- range $name, $entry := $raw }}
+  {{- if hasPrefix "vpc-endpoint-" $name }}
+    {{- $endpointResource := $entry.resource | default dict }}
+    {{- $endpointStatus := $endpointResource.status | default dict }}
+    {{- $endpointAtProvider := $endpointStatus.atProvider | default dict }}
+    {{- $endpointAnnotations := ($endpointResource.metadata | default dict).annotations | default dict }}
+    {{- $_ := set $vpcEndpoints $name (dict
+      "ready" (get $readiness $name | default false)
+      "id" ($endpointAtProvider.id | default "")
+      "externalName" (get $endpointAnnotations "crossplane.io/external-name" | default "")
+    ) }}
+  {{- end }}
+{{- end }}
+
+{{- $state = set $state "observed" (merge $state.observed (dict "vpcEndpoints" $vpcEndpoints)) }}

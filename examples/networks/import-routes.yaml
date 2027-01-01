@@ -1,0 +1,128 @@
+# Observe-Only Import: Routes Beyond the Default Ones
+# ===================================================
+# routeTables.routes lists what a route table has next to the default routes a
+# Network renders, by route table key. A route's external name is
+# "{route table ID}_{destination}".
+#
+# Not stated, because AWS maintains them: the local routes, routes propagated
+# from a virtual private gateway and the prefix list route of a gateway endpoint.
+
+apiVersion: aws.hops.ops.com.ai/v1alpha1
+kind: Network
+metadata:
+  name: import-routes
+  namespace: default
+spec:
+  managementPolicies:
+  - Observe
+
+  region: us-east-2
+
+  vpc:
+    cidr: "10.40.0.0/16"
+    externalName: "vpc-0123456789abcdef0"
+    ipv6:
+      amazonProvided:
+        enabled: true
+    forProvider:
+      tags: {}
+
+  subnets:
+  - name: import-routes-public-a
+    externalName: "subnet-0111111111111111a"
+    cidr: "10.40.0.0/24"
+    availabilityZone: a
+    public: true
+    forProvider:
+      tags: {}
+  - name: import-routes-private-a
+    externalName: "subnet-0222222222222222a"
+    cidr: "10.40.16.0/20"
+    availabilityZone: a
+    forProvider:
+      tags: {}
+  - name: import-routes-private-b
+    externalName: "subnet-0333333333333333b"
+    cidr: "10.40.32.0/20"
+    availabilityZone: b
+    forProvider:
+      tags: {}
+  - name: import-routes-db-a
+    externalName: "subnet-0444444444444444a"
+    cidr: "10.40.48.0/24"
+    availabilityZone: a
+    routeTable: db
+    forProvider:
+      tags: {}
+
+  internetGateway:
+    externalName: "igw-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  egressOnlyInternetGateway:
+    externalName: "eigw-0123456789abcdef0"
+    forProvider:
+      tags: {}
+
+  routeTables:
+    externalNames:
+      public: "rtb-0aaaaaaaaaaaaaaa0"
+      private-a: "rtb-0bbbbbbbbbbbbbbb1"
+      private-b: "rtb-0ccccccccccccccc2"
+      private-db: "rtb-0ddddddddddddddd3"
+    associationExternalNames:
+      import-routes-public-a: "rtbassoc-0aaaa11111111111a"
+      import-routes-private-a: "rtbassoc-0bbbb22222222222a"
+      import-routes-private-b: "rtbassoc-0cccc33333333333b"
+      import-routes-db-a: "rtbassoc-0dddd44444444444a"
+    forProvider:
+      public:
+        tags: {}
+      private-a:
+        tags: {}
+      private-b:
+        tags: {}
+      private-db:
+        tags: {}
+    routes:
+      # A peered VPC, reached from the public subnets.
+      public:
+      - destination: "10.41.0.0/16"
+        target: "pcx-0123456789abcdef0"
+        externalName: "rtb-0aaaaaaaaaaaaaaa0_10.41.0.0/16"
+      # IPv4 egress through the NAT gateway below (the default), the rest of the
+      # organization through a transit gateway.
+      private-a:
+      - destination: "10.0.0.0/8"
+        target: "tgw-0123456789abcdef0"
+        externalName: "rtb-0bbbbbbbbbbbbbbb1_10.0.0.0/8"
+      - destination: "2600:1f16:def::/56"
+        target: "tgw-0123456789abcdef0"
+        externalName: "rtb-0bbbbbbbbbbbbbbb1_2600:1f16:def::/56"
+      - destination: "pl-0123456789abcdef0"
+        target: "eni-0123456789abcdef0"
+        externalName: "rtb-0bbbbbbbbbbbbbbb1_pl-0123456789abcdef0"
+      # Zone b sends all IPv4 through an inspection endpoint: this replaces the
+      # default route to the NAT gateway. "::/0" is still the default one.
+      private-b:
+      - destination: "0.0.0.0/0"
+        target: "vpce-0123456789abcdef0"
+        externalName: "rtb-0ccccccccccccccc2_0.0.0.0/0"
+    # The database table has no way out.
+    defaultRoutes:
+      private-db: false
+
+  nat:
+    enabled: true
+    strategy: SingleAz
+    externalNames:
+      a: "nat-0ddddddddddddddd0"
+    eipExternalNames:
+      a: "eipalloc-0eeeeeeeeeeeeeee0"
+    forProvider:
+      a:
+        tags: {}
+    eipForProvider:
+      a:
+        tags: {}
